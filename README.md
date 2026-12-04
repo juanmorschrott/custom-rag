@@ -18,6 +18,7 @@ Find where software concepts are explained in your technical books, with book, c
 
 - [Agent instructions](AGENTS.md)
 - [Current product specification](specs/product.md)
+- [Python migration acceptance criteria](specs/python-migration.md)
 - [RAG evaluation guide and cases](specs/rag-evaluation.md)
 
 ## Quick Start
@@ -43,4 +44,6 @@ The PDFs stay local and are excluded from Git. Scanned/image-only PDFs need OCR.
 
 CLI shortcuts are also available: `make up`, `make models`, `make index-books`, `make search QUERY="your question"`, and `make down`.
 
-Run backend tests with `cd backend && ./mvnw test`, frontend checks with `cd frontend && npm run build && npm run lint`, and the RAG harness with `make rag-eval` after adding evaluation cases and indexing books. Run the harness's own tests with `make test-rag-eval`.
+Run backend tests with `cd backend && uv sync && uv run pytest`, frontend checks with `cd frontend && npm run build && npm run lint`, and the RAG harness with `make rag-eval` after adding evaluation cases and indexing books. Run the harness's own tests with `make test-rag-eval`.
+
+For local Python development, linting, formatting checks, and existing database migration notes, see the [backend guide](backend/README.md).

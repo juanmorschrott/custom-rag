@@ -29,9 +29,7 @@ services:
     build:
       context: ./backend
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/custom_rag
-      SPRING_DATASOURCE_USERNAME: custom_rag
-      SPRING_DATASOURCE_PASSWORD: custom_rag
+      DATABASE_URL: postgresql+psycopg://custom_rag:custom_rag@postgres:5432/custom_rag
       BOOKS_DIRECTORY: /app/data/books
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_CHAT_MODEL: phi4:latest
