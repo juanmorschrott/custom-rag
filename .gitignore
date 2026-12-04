@@ -2,10 +2,13 @@
 data/books/*
 !data/books/.gitkeep
 
-# Java
-backend/target/
-backend/.idea/
-*.iml
+# Python
+backend/.venv/
+backend/__pycache__/
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/*.egg-info/
+**/__pycache__/
 
 # Node
 frontend/node_modules/

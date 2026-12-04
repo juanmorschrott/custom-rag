@@ -21,10 +21,9 @@ sequenceDiagram
     autonumber
     actor Reader
     participant UI as React UI
-    participant API as Spring Boot API
-    participant Worker as Async ingestion worker
-    participant PDF as PDFBox
-    participant AI as Spring AI
+    participant API as FastAPI API
+    participant Worker as Background ingestion task
+    participant PDF as PyMuPDF
     participant Embed as Ollama - EmbeddingGemma
     participant LLM as Ollama - Phi-4
     participant DB as PostgreSQL + pgvector
@@ -43,11 +42,10 @@ sequenceDiagram
             Worker->>PDF: Extract text by page and read bookmarks
             PDF-->>Worker: Page text and chapter boundaries
             Worker->>Worker: Split into chunks with page references
-            Worker->>DB: Save book, chapters, and text chunks
-            Worker->>AI: VectorStore.add(chunk documents)
-            AI->>Embed: Generate chunk embeddings
-            Embed-->>AI: Chunk vectors
-            AI->>DB: Store vectors and metadata
+            Worker->>DB: Save book and set PROCESSING
+            Worker->>Embed: Generate chunk embeddings
+            Embed-->>Worker: Chunk vectors
+            Worker->>DB: Replace chapters, chunks, and vectors in one transaction
             Worker->>DB: Update per-file result and counters
         end
         Worker->>DB: Mark job completed (or completed with errors)
@@ -67,35 +65,35 @@ sequenceDiagram
     Note over Reader,DB: Semantic search and answer
     Reader->>UI: Ask a question
     UI->>API: POST /api/search
-    API->>AI: VectorStore.similaritySearch(query)
-    AI->>Embed: Generate query embedding
-    Embed-->>AI: Query vector
-    AI->>DB: Find nearest vectors (top 5)
-    DB-->>AI: Relevant passages and metadata
-    AI-->>API: Retrieved passages
+    API->>Embed: Generate query embedding
+    Embed-->>API: Query vector
+    API->>DB: Find nearest vectors (top 5)
+    DB-->>API: Relevant passages and metadata
     API->>LLM: Question plus retrieved passages
     LLM-->>API: Grounded answer with passage references
     API-->>UI: Answer and source passages
     UI-->>Reader: Display answer, book, chapter, and pages
 ```
 
-The language model does not query PostgreSQL itself. Spring AI performs retrieval first and passes the resulting passages to Phi-4 as context. The backend also returns the retrieved sources independently of the generated answer so the UI can display them for verification.
+The language model does not query PostgreSQL itself. The Python backend performs vector retrieval first and passes the resulting passages to Phi-4 as context. The backend also returns the retrieved sources independently of the generated answer so the UI can display them for verification.
 
 ## 3. Backend Organization
 
-Backend controllers are grouped with the feature they expose: `SearchController` is in `com.example.customrag.search`, catalog endpoints are in `com.example.customrag.catalog`, and ingestion endpoints are in `com.example.customrag.ingestion`. This package organization does not change the HTTP routes consumed by the frontend, including `POST /api/search` and the asynchronous ingestion job endpoints.
+The FastAPI application groups routes and services by feature: `api/search.py`, `api/catalog.py`, and `api/ingestion.py` expose the search, catalog, and ingestion APIs. This organization does not change the HTTP routes consumed by the frontend, including `POST /api/search` and the asynchronous ingestion job endpoints.
+
+Ingestion runs as an in-process background task, while job progress is stored in PostgreSQL. A backend restart interrupts an active task; persisted active jobs are not automatically resumed.
 
 ## 4. Storage Layer
 
 ### Vector database
 
-PostgreSQL with the `pgvector` extension serves two roles: relational catalog storage and vector similarity search. Spring AI's `PgVectorStore` manages the `vector_store` table, including the chunk text, embedding vector, and JSON metadata. The configured embedding dimension is 768 and similarity uses cosine distance.
+PostgreSQL with the `pgvector` extension serves two roles: relational catalog storage and vector similarity search. The Python backend writes and queries the `vector_store` table, including the chunk text, embedding vector, and JSON metadata. The configured embedding dimension is 768 and similarity uses cosine distance.
 
 Each vector document carries metadata including `bookId`, `bookTitle`, `chapter`, `pageStart`, and `pageEnd`. During search, the question is embedded with the same EmbeddingGemma model used during ingestion; pgvector returns up to five similar passages subject to a similarity threshold.
 
 ### LLM providers
 
-Ollama runs as a Docker Compose service, with model files persisted in the `ollama-data` volume. Spring AI connects to it at `http://ollama:11434`.
+Ollama runs as a Docker Compose service, with model files persisted in the `ollama-data` volume. The Python backend connects to it over HTTP at `http://ollama:11434`.
 
 - **EmbeddingGemma** converts PDF chunks and search questions into 768-dimensional vectors. It is used for retrieval, not answer generation.
 - **Phi-4** receives the question and retrieved passages, then writes a grounded response. It has no direct database access and is instructed to use only the supplied passages.
@@ -104,7 +102,7 @@ Ollama runs as a Docker Compose service, with model files persisted in the `olla
 
 The original PDFs remain under `data/books/` on the host and are mounted read-only into the backend container. They are not copied into PostgreSQL and are excluded from Git.
 
-Flyway-managed relational tables store the catalog and source text:
+Alembic migrations create missing relational tables for the catalog and source text. The initial migration also creates missing indexes and the vector extension, and records the Alembic revision. It leaves existing tables and rows in place but does not validate that an existing schema or vector dimension is compatible. Back up an existing database before migration:
 
 - `books`: title, optional author, source filename, SHA-256 checksum, indexing status, and creation time. The current ingestion flow derives the title from the filename; it does not yet extract the author.
 - `chapters`: chapter number and title, page range, and a foreign key to the book.

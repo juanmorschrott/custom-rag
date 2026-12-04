@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "fastapi": {
+      "commit": "8e36534d99c08c75ee1cbaa76c2e902235bfe402",
+      "computedHash": "141f0146e357365d518029ccc74e5b0a256f9a352573c65856780995d1bea52c",
+      "skillPath": "fastapi/.agents/skills/fastapi/SKILL.md",
+      "source": "fastapi/fastapi",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
