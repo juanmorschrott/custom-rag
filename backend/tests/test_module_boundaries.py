@@ -17,10 +17,20 @@ import pytest
             "import custom_rag.ingestion.repository.book_repository",
             "Ingestion internals",
         ),
+        ("search/service.py", "import custom_rag.ingestion.service.pdf", "Ingestion internals"),
+        (
+            "search/service.py",
+            "from custom_rag.ingestion.service.service import IndexService",
+            "Ingestion internals",
+        ),
         ("search/service.py", "import custom_rag.ingestion.schema", "Ingestion internals"),
         ("search/service.py", "import custom_rag.ingestion", "Ingestion internals"),
         ("shared/http.py", "import custom_rag.ingestion.service", "Shared infrastructure"),
-        ("ingestion/service.py", "import custom_rag.search.service", "Application modules"),
+        (
+            "ingestion/service/service.py",
+            "import custom_rag.search.service",
+            "Application modules",
+        ),
     ],
 )
 def test_architecture_rejects_forbidden_imports(

@@ -4,18 +4,14 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
 from uuid import UUID
 
-import pymupdf
-from fastapi import Depends, Request
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
 from custom_rag.config import Settings, get_settings
 from custom_rag.ingestion.dto import (
     BookScanResult,
-    ChapterBoundary,
     IndexChapter,
     IndexChunk,
     PageText,
@@ -29,6 +25,8 @@ from custom_rag.ingestion.repository.book_repository import BookRepository
 from custom_rag.ingestion.repository.chapter_repository import ChapterRepository
 from custom_rag.ingestion.repository.ingestion_job_repository import IngestionJobRepository
 from custom_rag.ingestion.repository.vector_store_repository import VectorStoreRepository
+from custom_rag.ingestion.service.chunking import TextChunker
+from custom_rag.ingestion.service.pdf import PdfReader
 from custom_rag.shared.database import engine
 from custom_rag.shared.ollama import OllamaClient
 
@@ -37,89 +35,6 @@ logger = logging.getLogger(__name__)
 ALREADY_REGISTERED_MESSAGE = "Already registered: checksum matches an existing book"
 NO_TEXT_MESSAGE = "No extractable text found; scanned PDFs need OCR"
 EMBEDDING_BATCH_SIZE = 50
-
-
-class TextChunker:
-    @staticmethod
-    def chunk_pages(
-        pages: list[PageText], maximum_characters: int, overlap_characters: int
-    ) -> list[TextChunk]:
-        if maximum_characters < 1 or not 0 <= overlap_characters < maximum_characters:
-            raise ValueError("Chunk size must be positive and overlap smaller than chunk size")
-
-        chunks: list[TextChunk] = []
-        for page in pages:
-            text = " ".join(page.text.split())
-            start = 0
-            while start < len(text):
-                end = TextChunker._chunk_end(text, start, maximum_characters)
-                chunk_text = text[start:end].strip()
-                if chunk_text:
-                    chunks.append(
-                        TextChunk(len(chunks), page.page_number, page.page_number, chunk_text)
-                    )
-                if end == len(text):
-                    break
-                start = TextChunker._next_start(text, start, end, overlap_characters)
-        return chunks
-
-    @staticmethod
-    def _chunk_end(text: str, start: int, maximum_characters: int) -> int:
-        end = min(start + maximum_characters, len(text))
-        if end == len(text):
-            return end
-        boundary = text.rfind(" ", start, end + 1)
-        return boundary if boundary > start else end
-
-    @staticmethod
-    def _next_start(text: str, start: int, end: int, overlap_characters: int) -> int:
-        next_start = max(end - overlap_characters, start + 1)
-        while next_start < len(text) and text[next_start] == " ":
-            next_start += 1
-        return next_start
-
-
-class PdfReader:
-    @staticmethod
-    def sanitize_text(text: str) -> str:
-        return text.replace("\x00", "").strip()
-
-    @staticmethod
-    def extract_pages(pdf_path: Path) -> list[tuple[int, str]]:
-        with pymupdf.open(pdf_path) as document:
-            return [
-                (page_number, PdfReader.sanitize_text(page.get_text(sort=True)))
-                for page_number, page in enumerate(document, start=1)
-            ]
-
-    @staticmethod
-    def detect_chapters(pdf_path: Path) -> list[ChapterBoundary]:
-        with pymupdf.open(pdf_path) as document:
-            page_count = len(document)
-            bookmarks_by_page: dict[int, str] = {}
-            parent_titles: list[str] = []
-            for bookmark in document.get_toc():
-                level, raw_title, page_number = bookmark[:3]
-                title = PdfReader.sanitize_text(raw_title)
-                if not title:
-                    continue
-                parent_titles = parent_titles[: max(level - 1, 0)]
-                parent_titles.append(title)
-                if 1 <= page_number <= page_count:
-                    bookmarks_by_page[page_number] = " / ".join(parent_titles)
-
-        if not bookmarks_by_page:
-            return [ChapterBoundary(1, "Unclassified", 1, page_count)]
-
-        bookmarks = sorted(bookmarks_by_page.items())
-        chapters: list[ChapterBoundary] = []
-        first_bookmark_page = bookmarks[0][0]
-        if first_bookmark_page > 1:
-            chapters.append(ChapterBoundary(1, "Front matter", 1, first_bookmark_page - 1))
-        for index, (page_start, title) in enumerate(bookmarks):
-            page_end = bookmarks[index + 1][0] - 1 if index + 1 < len(bookmarks) else page_count
-            chapters.append(ChapterBoundary(len(chapters) + 1, title, page_start, page_end))
-        return chapters
 
 
 class IndexService:
@@ -399,12 +314,3 @@ class IngestionJobService:
         job.last_error = message
         job.current_filename = None
         job.finished_at = datetime.now(UTC)
-
-
-class IngestionServiceProvider:
-    def __call__(self, request: Request) -> BookIngestionService:
-        return request.app.state.ingestion_service
-
-
-get_ingestion_service = IngestionServiceProvider()
-IngestionServiceDep = Annotated[BookIngestionService, Depends(get_ingestion_service)]

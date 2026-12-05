@@ -33,7 +33,11 @@ backend/
 │   ├── ingestion/               # PDF processing, catalog, and index
 │   │   ├── router.py
 │   │   ├── catalog_router.py
-│   │   ├── service.py
+│   │   ├── service/
+│   │   │   ├── __init__.py      # Public service entry point
+│   │   │   ├── service.py       # Main business logic and orchestration
+│   │   │   ├── pdf.py
+│   │   │   └── chunking.py
 │   │   ├── models.py
 │   │   ├── schema.py            # HTTP request and response models
 │   │   ├── dto.py               # Internal and service-transfer data
@@ -65,8 +69,11 @@ models.
 Use classes for application logic, repositories, queries, models, DTOs, and
 infrastructure. HTTP route handlers may be module-level functions, including
 health routes in `main.py`; Alembic migration entrypoints are also exceptions.
-Processing components such as the chunker and PDF reader are classes in the
-owning module's `service.py`.
+Keep the main business logic and orchestration in `service.py`. When separating
+supporting logic into multiple files, place `service.py` in a `service/` package
+alongside helper files such as `pdf.py`. Its `__init__.py` exposes the module's
+public services and contracts; other modules must not import implementation
+files directly.
 
 ## Module responsibilities and data ownership
 
@@ -99,8 +106,9 @@ Allowed cross-module dependencies:
 search ──→ ingestion.service
 ```
 
-- A module may import another module only through its `service.py`. Public
-  contracts used across modules must be exposed there; HTTP schemas are not
+- A module may import another module only through its `service.py` or
+  `service/` package entry point. Public contracts used across modules must be
+  exposed there; HTTP schemas and service implementation files are not
   automatically public module contracts.
 - Modules may depend on `shared/`, application configuration, and third-party
   libraries. `shared/` must not depend on feature modules.

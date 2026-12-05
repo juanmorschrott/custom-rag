@@ -6,11 +6,12 @@ from custom_rag.config import Settings
 from custom_rag.ingestion.dto import BookScanResult, ChapterBoundary, Passage
 from custom_rag.ingestion.models import BookStatus, IngestionJob, JobStatus
 from custom_rag.ingestion.service import (
-    ALREADY_REGISTERED_MESSAGE,
     BookIngestionService,
     IndexService,
     IngestionJobService,
 )
+from custom_rag.ingestion.service.pdf import PdfReader
+from custom_rag.ingestion.service.service import ALREADY_REGISTERED_MESSAGE
 from custom_rag.search.service import NO_RESULTS_ANSWER, SearchService
 from custom_rag.shared.ollama import OllamaClient
 
@@ -53,11 +54,13 @@ def test_ingestion_sends_index_data_to_repository(tmp_path: Path, monkeypatch) -
     pdf = tmp_path / "book.pdf"
     pdf.write_bytes(b"test pdf")
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.PdfReader.extract_pages",
+        PdfReader,
+        "extract_pages",
         lambda path: [(1, "Text <|token|> here")],
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.PdfReader.detect_chapters",
+        PdfReader,
+        "detect_chapters",
         lambda path: [ChapterBoundary(1, "Chapter", 1, 1)],
     )
     ollama = Mock(spec=OllamaClient)
@@ -98,11 +101,10 @@ def test_ingestion_skips_already_indexed_book(tmp_path: Path) -> None:
 
 def test_ingestion_marks_book_failed_on_embedding_error(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "book.pdf").write_bytes(b"test pdf")
+    monkeypatch.setattr(PdfReader, "extract_pages", lambda path: [(1, "Text")])
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.PdfReader.extract_pages", lambda path: [(1, "Text")]
-    )
-    monkeypatch.setattr(
-        "custom_rag.ingestion.service.PdfReader.detect_chapters",
+        PdfReader,
+        "detect_chapters",
         lambda path: [ChapterBoundary(1, "Chapter", 1, 1)],
     )
     books = Mock(spec=IndexService)
@@ -131,10 +133,14 @@ def test_background_job_updates_progress_and_closes_ollama(monkeypatch) -> None:
         on_file_finished(BookScanResult("book.pdf", BookStatus.INDEXED, 1, 1, "Indexed"))
 
     service.scan_books.side_effect = scan_books
-    monkeypatch.setattr("custom_rag.ingestion.service.OllamaClient", lambda settings: ollama)
-    monkeypatch.setattr("custom_rag.ingestion.service.BookIngestionService", lambda *args: service)
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.IngestionJobRepository.update",
+        "custom_rag.ingestion.service.service.OllamaClient", lambda settings: ollama
+    )
+    monkeypatch.setattr(
+        "custom_rag.ingestion.service.service.BookIngestionService", lambda *args: service
+    )
+    monkeypatch.setattr(
+        "custom_rag.ingestion.service.service.IngestionJobRepository.update",
         lambda engine, job_id, update: update(job),
     )
 
@@ -152,10 +158,14 @@ def test_background_job_marks_failure_and_closes_ollama(monkeypatch) -> None:
     ollama = Mock(spec=OllamaClient)
     service = Mock(spec=BookIngestionService)
     service.discover_pdf_files.side_effect = RuntimeError("Discovery failed")
-    monkeypatch.setattr("custom_rag.ingestion.service.OllamaClient", lambda settings: ollama)
-    monkeypatch.setattr("custom_rag.ingestion.service.BookIngestionService", lambda *args: service)
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.IngestionJobRepository.update",
+        "custom_rag.ingestion.service.service.OllamaClient", lambda settings: ollama
+    )
+    monkeypatch.setattr(
+        "custom_rag.ingestion.service.service.BookIngestionService", lambda *args: service
+    )
+    monkeypatch.setattr(
+        "custom_rag.ingestion.service.service.IngestionJobRepository.update",
         lambda engine, job_id, update: update(job),
     )
 

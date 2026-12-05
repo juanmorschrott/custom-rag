@@ -3,7 +3,7 @@ from pathlib import Path
 import pymupdf
 
 from custom_rag.ingestion.dto import ChapterBoundary
-from custom_rag.ingestion.service import PdfReader
+from custom_rag.ingestion.service.pdf import PdfReader
 
 
 def test_extracts_text_with_one_based_page_numbers(tmp_path: Path) -> None:
