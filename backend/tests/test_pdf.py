@@ -2,12 +2,8 @@ from pathlib import Path
 
 import pymupdf
 
-from custom_rag.ingestion.pdf import (
-    ChapterBoundary,
-    detect_chapters,
-    extract_pages,
-    sanitize_text,
-)
+from custom_rag.ingestion.dto import ChapterBoundary
+from custom_rag.ingestion.service.pdf import detect_chapters, extract_pages, sanitize_text
 
 
 def test_extracts_text_with_one_based_page_numbers(tmp_path: Path) -> None:

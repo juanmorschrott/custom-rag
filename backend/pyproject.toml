@@ -24,8 +24,10 @@ entrypoint = "custom_rag.main:app"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "ty>=1.2.0",
 ]
 
 [tool.pytest.ini_options]
@@ -34,3 +36,45 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.importlinter]
+root_package = "custom_rag"
+
+[[tool.importlinter.contracts]]
+name = "Ingestion internals are private to the module"
+type = "protected"
+protected_modules = ["custom_rag.ingestion"]
+allowed_importers = ["custom_rag.main"]
+ignore_imports = ["custom_rag.search.** -> custom_rag.ingestion.service"]
+
+[[tool.importlinter.contracts]]
+name = "Search internals are private to the module"
+type = "protected"
+protected_modules = ["custom_rag.search"]
+allowed_importers = ["custom_rag.main"]
+
+[[tool.importlinter.contracts]]
+name = "Shared infrastructure does not depend on feature modules"
+type = "forbidden"
+source_modules = ["custom_rag.shared"]
+forbidden_modules = [
+    "custom_rag.ingestion",
+    "custom_rag.search",
+]
+
+[[tool.importlinter.contracts]]
+name = "Routers do not import repositories"
+type = "forbidden"
+source_modules = [
+    "custom_rag.ingestion.router",
+    "custom_rag.ingestion.catalog_router",
+    "custom_rag.search.router",
+]
+forbidden_modules = ["custom_rag.ingestion.repository"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Application modules have no dependency cycles"
+type = "acyclic_siblings"
+ancestors = ["custom_rag"]
+depth = 0

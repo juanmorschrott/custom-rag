@@ -1,18 +1,4 @@
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class PageText:
-    page_number: int
-    text: str
-
-
-@dataclass(frozen=True)
-class TextChunk:
-    ordinal: int
-    page_start: int
-    page_end: int
-    text: str
+from custom_rag.ingestion.dto import PageText, TextChunk
 
 
 def chunk_pages(
@@ -25,7 +11,6 @@ def chunk_pages(
     for page in pages:
         text = " ".join(page.text.split())
         start = 0
-
         while start < len(text):
             end = _chunk_end(text, start, maximum_characters)
             chunk_text = text[start:end].strip()
@@ -36,7 +21,6 @@ def chunk_pages(
             if end == len(text):
                 break
             start = _next_start(text, start, end, overlap_characters)
-
     return chunks
 
 

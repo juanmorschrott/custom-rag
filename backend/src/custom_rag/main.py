@@ -1,29 +1,38 @@
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select
 
-from custom_rag.api.catalog import router as catalog_router
-from custom_rag.api.ingestion import router as ingestion_router
-from custom_rag.api.search import router as search_router
 from custom_rag.config import get_settings
-from custom_rag.database import engine
-from custom_rag.ollama import OllamaClient, OllamaError
+from custom_rag.ingestion.catalog_router import router as catalog_router
+from custom_rag.ingestion.router import router as ingestion_router
+from custom_rag.ingestion.service import BookIngestionService, IndexService
+from custom_rag.search.router import router as search_router
+from custom_rag.shared.database import engine
+from custom_rag.shared.ollama import OllamaClient, OllamaError
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
         app.state.ollama = OllamaClient(settings, client)
+        app.state.ingestion_service = BookIngestionService(
+            settings, app.state.ollama, IndexService(engine)
+        )
         yield
+
+
+async def ollama_error_handler(request: Request, error: Exception) -> JSONResponse:
+    logger.error("Ollama service request failed: %s", error)
+    return JSONResponse(status_code=503, content={"detail": "Ollama service unavailable"})
 
 
 app = FastAPI(
@@ -42,15 +51,12 @@ app.include_router(ingestion_router)
 app.include_router(search_router)
 
 
-@app.exception_handler(OllamaError)
-async def ollama_error_handler(request: Request, error: OllamaError) -> JSONResponse:
-    logger.error("Ollama service request failed: %s", error)
-    return JSONResponse(status_code=503, content={"detail": "Ollama service unavailable"})
+app.add_exception_handler(OllamaError, ollama_error_handler)
 
 
 @app.get("/health")
 @app.get("/actuator/health")
 def health() -> dict[str, str]:
     with engine.connect() as connection:
-        connection.execute(text("SELECT 1"))
+        connection.execute(select(1))
     return {"status": "UP"}

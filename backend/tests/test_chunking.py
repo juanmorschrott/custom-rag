@@ -1,6 +1,7 @@
 import pytest
 
-from custom_rag.ingestion.chunking import PageText, chunk_pages
+from custom_rag.ingestion.dto import PageText
+from custom_rag.ingestion.service.chunking import chunk_pages
 
 
 def test_splits_text_with_overlap_and_page_metadata() -> None:
