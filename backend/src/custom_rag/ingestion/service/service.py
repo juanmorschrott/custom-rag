@@ -8,9 +8,9 @@ from threading import Lock
 from uuid import UUID
 
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from custom_rag.config import Settings, get_settings
 from custom_rag.ingestion.dto import (
     BookScanResult,
     IndexChapter,
@@ -36,6 +36,7 @@ from custom_rag.ingestion.repository.ingestion_job_repository import IngestionJo
 from custom_rag.ingestion.repository.vector_store_repository import VectorStoreRepository
 from custom_rag.ingestion.service import pdf
 from custom_rag.ingestion.service.chunking import chunk_pages
+from custom_rag.settings import Settings, get_settings
 from custom_rag.shared.database import engine
 from custom_rag.shared.ollama import OllamaClient
 
@@ -45,6 +46,10 @@ ALREADY_REGISTERED_MESSAGE = "Already registered: checksum matches an existing b
 NO_TEXT_MESSAGE = "No extractable text found; scanned PDFs need OCR"
 EMBEDDING_BATCH_SIZE = 50
 _job_start_lock = Lock()
+
+
+class IngestionBusyError(RuntimeError):
+    pass
 
 
 def list_books(session: Session) -> list[Book]:
@@ -275,26 +280,69 @@ class BookIngestionService:
 
 class IngestionJobService:
     @staticmethod
+    def scan_now(service: BookIngestionService, filename: str | None) -> ScanReport:
+        with IngestionJobRepository.execution_lock(engine) as acquired:
+            if not acquired:
+                raise IngestionBusyError("Another ingestion is already running")
+            return service.scan_books(filename)
+
+    @staticmethod
     def start(session: Session) -> tuple[IngestionJob, bool]:
         with _job_start_lock:
-            active_job = IngestionJobRepository.get_active(session)
-            if active_job is not None:
-                logger.debug("Returning active ingestion job %s", active_job.id)
-                return active_job, False
-            job = IngestionJobRepository.create(session)
-            logger.info("Started asynchronous ingestion job %s", job.id)
-            return job, True
+            while True:
+                active_job = IngestionJobRepository.get_active(session)
+                if active_job is not None:
+                    logger.debug("Returning active ingestion job %s", active_job.id)
+                    return active_job, False
+                try:
+                    job = IngestionJobRepository.create(session)
+                    logger.info("Queued asynchronous ingestion job %s", job.id)
+                    return job, True
+                except IntegrityError as error:
+                    session.rollback()
+                    if getattr(getattr(error.orig, "diag", None), "constraint_name", None) != (
+                        "uq_ingestion_job_active"
+                    ):
+                        raise
+
+    @staticmethod
+    def dispatch_next(session: Session, publish: Callable[[str], None]) -> bool:
+        job = IngestionJobRepository.pending_dispatch(session)
+        if job is None:
+            session.rollback()
+            return False
+        publish(str(job.id))
+        job.dispatched_at = datetime.now(UTC)
+        session.add(job)
+        session.commit()
+        return True
 
     @staticmethod
     def find(session: Session, job_id: UUID) -> IngestionJob | None:
         return IngestionJobRepository.find(session, job_id)
 
     @staticmethod
+    def execute(job_id: UUID) -> bool:
+        with IngestionJobRepository.execution_lock(engine) as acquired:
+            if not acquired:
+                return False
+            with Session(engine) as session:
+                job = IngestionJobRepository.find(session, job_id)
+                if job is None:
+                    raise RuntimeError(f"Ingestion job not found: {job_id}")
+                if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
+                    logger.info("Ignoring completed ingestion job %s", job_id)
+                    return True
+            IngestionJobService.run(job_id)
+            return True
+
+    @staticmethod
     def run(job_id: UUID) -> None:
-        settings = get_settings()
-        ollama = OllamaClient(settings)
-        service = BookIngestionService(settings, ollama, IndexService(engine))
+        ollama: OllamaClient | None = None
         try:
+            settings = get_settings()
+            ollama = OllamaClient(settings)
+            service = BookIngestionService(settings, ollama, IndexService(engine))
             total_files = len(service.discover_pdf_files())
             IngestionJobRepository.update(
                 engine, job_id, lambda job: IngestionJobService._start(job, total_files)
@@ -318,12 +366,19 @@ class IngestionJobService:
                 engine, job_id, lambda job: IngestionJobService._fail(job, message)
             )
         finally:
-            ollama.close()
+            if ollama is not None:
+                ollama.close()
 
     @staticmethod
     def _start(job: IngestionJob, total_files: int) -> None:
         now = datetime.now(UTC)
         job.total_files = total_files
+        job.processed_files = 0
+        job.indexed_files = 0
+        job.skipped_files = 0
+        job.failed_files = 0
+        job.current_filename = None
+        job.last_error = None
         job.started_at = now
         job.status = JobStatus.RUNNING if total_files else JobStatus.COMPLETED
         if not total_files:

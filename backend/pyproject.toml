@@ -6,8 +6,11 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
+    "celery>=5.7.0,<5.8",
     "fastapi[standard]>=0.165.1",
     "httpx>=0.29.0",
+    "kombu[pgmq]>=5.7.0,<5.8",
+    "pgmq==1.1.4",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.4",

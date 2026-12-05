@@ -2,7 +2,7 @@
 
 from alembic import op
 
-from custom_rag.config import get_settings
+from custom_rag.settings import get_settings
 
 revision = "0001_python_backend_baseline"
 down_revision = None

@@ -172,7 +172,7 @@ def test_ingestion_job_routes_preserve_status_and_camel_case(
     assert job["totalFiles"] == 0
     assert job["processedFiles"] == 0
     assert job["currentFilename"] is None
-    assert str(calls[0]) == job["id"]
+    assert calls == []
 
     status_response = client.get(f"/api/ingestion/jobs/{job['id']}")
 
@@ -181,10 +181,12 @@ def test_ingestion_job_routes_preserve_status_and_camel_case(
 
     repeated = client.post("/api/ingestion/jobs")
     assert repeated.json()["id"] == job["id"]
-    assert len(calls) == 1
+    assert calls == []
 
 
-def test_scan_response_does_not_expose_internal_outcome(client: TestClient) -> None:
+def test_scan_response_does_not_expose_internal_outcome(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ingestion = Mock(spec=BookIngestionService)
     ingestion.scan_books.return_value = ScanReport(
         1,
@@ -194,6 +196,10 @@ def test_scan_response_does_not_expose_internal_outcome(client: TestClient) -> N
         [BookScanResult("book.pdf", BookStatus.INDEXED, 0, 0, "Skipped", ScanOutcome.SKIPPED)],
     )
     app.dependency_overrides[get_ingestion_service] = lambda: ingestion
+    monkeypatch.setattr(
+        "custom_rag.ingestion.service.service.IngestionJobService.scan_now",
+        lambda service, filename: service.scan_books(filename),
+    )
 
     response = client.post("/api/ingestion/scan")
 

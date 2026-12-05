@@ -35,7 +35,7 @@ Download the models into the persistent Ollama volume:
 
 ```bash
 docker compose exec ollama ollama pull embeddinggemma:latest
-docker compose exec ollama ollama pull phi4:latest
+docker compose exec ollama ollama pull qwen2.5:3b
 ```
 
 Copy PDFs to `data/books/` (subfolders are supported), open [http://localhost:3000](http://localhost:3000), select **Library**, and click **Scan library**. Progress and per-book status appear in the UI. You can then search from **Search**.
