@@ -8,11 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
-from custom_rag.config import get_settings
 from custom_rag.ingestion.catalog_router import router as catalog_router
 from custom_rag.ingestion.router import router as ingestion_router
 from custom_rag.ingestion.service import BookIngestionService, IndexService
 from custom_rag.search.router import router as search_router
+from custom_rag.settings import get_settings
 from custom_rag.shared.database import engine
 from custom_rag.shared.ollama import OllamaClient, OllamaError
 

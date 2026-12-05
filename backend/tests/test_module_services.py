@@ -2,7 +2,10 @@ from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
-from custom_rag.config import Settings
+import pytest
+from celery.exceptions import Reject
+from sqlalchemy.exc import SQLAlchemyError
+
 from custom_rag.ingestion.dto import BookScanResult, ChapterBoundary, Passage, ScanOutcome
 from custom_rag.ingestion.models import BookStatus, IngestionJob, JobStatus
 from custom_rag.ingestion.service import (
@@ -12,7 +15,9 @@ from custom_rag.ingestion.service import (
     pdf,
 )
 from custom_rag.ingestion.service.service import ALREADY_REGISTERED_MESSAGE
+from custom_rag.ingestion.tasks import run_ingestion
 from custom_rag.search.service import NO_RESULTS_ANSWER, SearchService
+from custom_rag.settings import Settings
 from custom_rag.shared.ollama import OllamaClient
 
 
@@ -189,3 +194,13 @@ def test_job_counters_use_outcome_not_message() -> None:
 
     assert job.skipped_files == 1
     assert job.indexed_files == 0
+
+
+def test_task_requeues_when_database_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(job_id) -> bool:
+        raise SQLAlchemyError("Database unavailable")
+
+    monkeypatch.setattr(IngestionJobService, "execute", fail)
+    with pytest.raises(Reject) as error:
+        run_ingestion.run(str(uuid4()))
+    assert error.value.requeue

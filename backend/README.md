@@ -9,7 +9,7 @@ Install uv, use Python 3.12 or newer, and run Ollama locally. From the repositor
 ```bash
 docker compose up -d postgres
 ollama pull embeddinggemma:latest
-ollama pull phi4:latest
+ollama pull qwen2.5:3b
 ```
 
 Then, from `backend/`, install dependencies, apply migrations, and start the API on the port expected by the frontend development proxy:
@@ -20,7 +20,19 @@ uv run alembic upgrade head
 uv run fastapi dev --port 8080
 ```
 
-By default, the API connects to PostgreSQL at `localhost:5433`, Ollama at `localhost:11434`, and books in `../data/books/`. Override these with `DATABASE_URL`, `OLLAMA_BASE_URL`, and `BOOKS_DIRECTORY` as needed. The configured models default to `embeddinggemma:latest` and `phi4:latest`. The Compose Ollama service is not published to the host, so the local API cannot connect to it without additional port configuration.
+In two additional terminals, from `backend/`, start the task publisher and the
+single worker:
+
+```bash
+uv run python -m custom_rag.ingestion.dispatcher
+uv run celery -A custom_rag.ingestion.tasks:celery_app worker --pool=solo --concurrency=1 --loglevel=INFO
+```
+
+Both use the same `DATABASE_URL` as the API. The worker also needs the same
+`BOOKS_DIRECTORY`, Ollama configuration, and embedding dimensions. Docker
+Compose starts both services and shares the book directory with the worker.
+
+By default, the API connects to PostgreSQL at `localhost:5433`, Ollama at `localhost:11434`, and books in `../data/books/`. Override these with `DATABASE_URL`, `OLLAMA_BASE_URL`, and `BOOKS_DIRECTORY` as needed. The configured models default to `embeddinggemma:latest` and `qwen2.5:3b`. The Compose Ollama service is not published to the host, so the local API cannot connect to it without additional port configuration.
 
 The Compose backend applies Alembic migrations on startup. Its books directory is mounted read-only.
 
@@ -45,11 +57,42 @@ database user must be able to create and drop schemas and databases and install
 the vector extension. The tests create and remove their own isolated resources.
 Without this variable, these tests are skipped.
 
-The API end-to-end test starts a separate backend process, generates a synthetic
-PDF, and uses a local deterministic Ollama stub. It tests ingestion, search,
-source metadata, and repeat ingestion without accessing your book library or
-downloading models. It does not evaluate real model quality or the frontend.
+The API end-to-end tests start separate backend, dispatcher, and Celery worker
+processes, generate synthetic PDFs, and use a local deterministic Ollama stub.
+They test ingestion, search, source metadata, repeat ingestion, duplicate tasks,
+and recovery after a worker is killed. They do not evaluate real model quality
+or the frontend.
+
+## Ingestion queue and recovery
+
+The API stores a job before responding. A dispatcher publishes pending jobs to
+PGMQ and retries publication on connection errors. Celery uses a single worker,
+late acknowledgements, and the PostgreSQL-backed `custom_rag_ingestion` queue.
+If the worker is unavailable, jobs remain queued. If it dies during a scan,
+PGMQ can redeliver the unacknowledged task; the scan restarts and already indexed
+books are skipped. Progress counters describe the latest attempt, not a sum
+across attempts.
+
+`INGESTION_TASK_VISIBILITY_TIMEOUT` controls how long a received message stays
+invisible, in seconds; the default is 86400 (24 hours). Set it longer than the
+longest expected scan. A shorter timeout permits earlier recovery but can cause
+redelivery while a scan is still running. Conversely, after a hard crash,
+redelivery may take up to the timeout. PostgreSQL advisory locking prevents
+simultaneous scans while its lock connection remains alive, but does not fence
+a worker whose database connection is lost mid-operation. Exactly-once execution
+is not guaranteed; do not scale this configuration to multiple workers.
+
+The PGMQ SQL objects are installed by Alembic from the pinned `pgmq` Python
+package, not as a PostgreSQL extension. This SQL snapshot has no automatic PGMQ
+upgrade path. The migration refuses an existing `pgmq` schema rather than
+overwriting it.
 
 ## Existing databases
 
 Back up existing data before migration. The Alembic baseline creates missing tables, indexes, and the vector extension, and records its revision; it does not drop or rewrite existing tables or rows. It does not validate an existing schema or embedding dimensions. See the [migration acceptance spec](../specs/python-migration.md) for compatibility expectations and verification.
+
+Before upgrading to the Celery migration, stop new scans and let active jobs
+finish. The migration refuses to proceed while a job is `QUEUED` or `RUNNING`.
+If an old in-process job was interrupted, first ensure the old backend has
+stopped, then have an administrator mark that specific job `FAILED` with an
+error and finish time before retrying the migration.

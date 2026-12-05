@@ -4,7 +4,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Column, DateTime, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, DateTime, Index, Text, UniqueConstraint, text
 from sqlmodel import Field, SQLModel
 
 
@@ -76,6 +76,15 @@ class VectorStore(SQLModel, table=True):
 
 class IngestionJob(SQLModel, table=True):
     __tablename__ = "ingestion_jobs"
+    __table_args__ = (
+        Index(
+            "uq_ingestion_job_active",
+            text("(1)"),
+            unique=True,
+            postgresql_where=text("status IN ('QUEUED', 'RUNNING')"),
+            sqlite_where=text("status IN ('QUEUED', 'RUNNING')"),
+        ),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     status: str = Field(default=JobStatus.QUEUED, max_length=30)
@@ -91,3 +100,4 @@ class IngestionJob(SQLModel, table=True):
     )
     started_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
     finished_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    dispatched_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))

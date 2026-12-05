@@ -6,6 +6,7 @@ from custom_rag.ingestion.dto import BookScanResult, Passage, ScanReport
 from custom_rag.ingestion.service.service import (
     BookIngestionService,
     IndexService,
+    IngestionBusyError,
     IngestionJobService,
     list_books,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "BookIngestionService",
     "BookScanResult",
     "IndexService",
+    "IngestionBusyError",
     "IngestionJobService",
     "IngestionServiceDep",
     "Passage",

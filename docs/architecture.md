@@ -22,18 +22,23 @@ sequenceDiagram
     actor Reader
     participant UI as React UI
     participant API as FastAPI API
-    participant Worker as Background ingestion task
+    participant Dispatcher as Ingestion dispatcher
+    participant Queue as PGMQ in PostgreSQL
+    participant Worker as Celery ingestion worker
     participant PDF as PyMuPDF
     participant Embed as Ollama - EmbeddingGemma
-    participant LLM as Ollama - Phi-4
+    participant LLM as Ollama - Qwen2.5 3B
     participant DB as PostgreSQL + pgvector
 
     Note over Reader,DB: PDF ingestion
     Reader->>UI: Click Scan library
     UI->>API: POST /api/ingestion/jobs
-    API->>DB: Save job (QUEUED)
+    API->>DB: Save job (QUEUED, awaiting dispatch)
     API-->>UI: 202 Accepted + jobId
-    API->>Worker: Schedule scan
+    Dispatcher->>DB: Find an undispatched job
+    Dispatcher->>Queue: Publish Celery task
+    Dispatcher->>DB: Record successful dispatch
+    Worker->>Queue: Receive task
     par Background worker
         Worker->>Worker: Discover PDFs under data/books/
         Worker->>DB: Set job RUNNING and total file count
@@ -75,7 +80,7 @@ sequenceDiagram
     UI-->>Reader: Display answer, book, chapter, and pages
 ```
 
-The language model does not query PostgreSQL itself. The Python backend performs vector retrieval first and passes the resulting passages to Phi-4 as context. The backend also returns the retrieved sources independently of the generated answer so the UI can display them for verification.
+The language model does not query PostgreSQL itself. The Python backend performs vector retrieval first and passes the resulting passages to Qwen2.5 3B as context. The backend also returns the retrieved sources independently of the generated answer so the UI can display them for verification.
 
 ## 3. Backend Organization
 
@@ -88,7 +93,11 @@ does not change the HTTP routes consumed by the frontend, including
 The [backend architecture](backend-architecture.md) describes module boundaries,
 data ownership, and architectural checks.
 
-Ingestion runs as an in-process background task, while job progress is stored in PostgreSQL. A backend restart interrupts an active task; persisted active jobs are not automatically resumed.
+Ingestion runs in a separate Celery worker. PostgreSQL stores both job progress
+and PGMQ messages; a dispatcher retries publication of queued jobs. The API can
+restart without stopping the worker. If the worker dies while processing a job,
+an unacknowledged message becomes available again after its visibility timeout.
+See the [backend guide](../backend/README.md) for recovery limitations and setup.
 
 ## 4. Storage Layer
 
@@ -103,11 +112,11 @@ Each vector document carries metadata including `bookId`, `bookTitle`, `chapter`
 Ollama runs as a Docker Compose service, with model files persisted in the `ollama-data` volume. The Python backend connects to it over HTTP at `http://ollama:11434`.
 
 - **EmbeddingGemma** converts PDF chunks and search questions into 768-dimensional vectors. It is used for retrieval, not answer generation.
-- **Phi-4** receives the question and retrieved passages, then writes a grounded response. It has no direct database access and is instructed to use only the supplied passages.
+- **Qwen2.5 3B** receives the question and retrieved passages, then writes a grounded response. It has no direct database access and is instructed to use only the supplied passages.
 
 ### Traditional storage
 
-The original PDFs remain under `data/books/` on the host and are mounted read-only into the backend container. They are not copied into PostgreSQL and are excluded from Git.
+The original PDFs remain under `data/books/` on the host and are mounted read-only into the backend and worker containers. They are not copied into PostgreSQL and are excluded from Git.
 
 Alembic migrations create missing relational tables for the catalog and source text. The initial migration also creates missing indexes and the vector extension, and records the Alembic revision. It leaves existing tables and rows in place but does not validate that an existing schema or vector dimension is compatible. Back up an existing database before migration:
 

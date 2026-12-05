@@ -10,7 +10,7 @@ up:
 
 models:
 	$(COMPOSE) exec ollama ollama pull embeddinggemma:latest
-	$(COMPOSE) exec ollama ollama pull phi4:latest
+	$(COMPOSE) exec ollama ollama pull qwen2.5:3b
 
 down:
 	$(COMPOSE) down

@@ -3,7 +3,7 @@ from typing import Any
 
 import httpx
 
-from custom_rag.config import Settings
+from custom_rag.settings import Settings
 
 logger = logging.getLogger(__name__)
 

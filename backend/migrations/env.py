@@ -3,8 +3,8 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from custom_rag.config import get_settings
 from custom_rag.ingestion.models import Book
+from custom_rag.settings import get_settings
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

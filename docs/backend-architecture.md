@@ -24,7 +24,7 @@ backend/
 ├── pyproject.toml               # Shared dependency management with uv
 ├── src/custom_rag/              # Installable Python package
 │   ├── main.py                  # Application composition and startup
-│   ├── config.py                # Application configuration
+│   ├── settings.py              # Application and Celery configuration
 │   ├── shared/                  # Shared technical infrastructure
 │   │   ├── database.py
 │   │   ├── ollama.py
@@ -33,6 +33,8 @@ backend/
 │   ├── ingestion/               # PDF processing, catalog, and index
 │   │   ├── router.py
 │   │   ├── catalog_router.py
+│   │   ├── tasks.py             # Celery task adapter
+│   │   ├── dispatcher.py        # Recoverable task publication
 │   │   ├── service/
 │   │   │   ├── __init__.py      # Public service entry point
 │   │   │   ├── service.py       # Main business logic and orchestration
@@ -123,6 +125,8 @@ search ──→ ingestion.service
   encapsulate persistence. Routers must not directly import or call
   repositories. Services may use the module's repositories and other modules'
   public services.
+- Background task and dispatcher adapters call the owning module's service;
+  they do not contain PDF processing or repository logic.
 - Dependencies between modules must remain acyclic. Add any new cross-module
   dependency to this document before using it.
 
@@ -137,6 +141,20 @@ multiple tables own their shared session and transaction. In particular,
 index replacement commits or rolls back chapters, chunks, vectors, and book
 status together, without intermediate commits. Alembic migrations manage
 schema changes separately.
+
+An ingestion job is also the durable publication record. The dispatcher locks
+an undispatched job, publishes its Celery task, then records dispatch. A crash
+between publication and that update can publish the same task again, so workers
+ignore terminal jobs and use a PostgreSQL advisory lock to prevent concurrent
+ingestion. Retrying an interrupted job resets its progress and scans the library
+again; previously indexed books are counted as skipped. The synchronous scan
+uses the same lock and returns HTTP 409 if another scan is running.
+
+Celery uses late acknowledgements and PGMQ visibility timeouts. Neither the
+queue nor the advisory lock provides exactly-once execution. The lock depends
+on its database connection remaining alive; it is not a fencing mechanism if
+that connection is lost while the worker is still processing. Use one worker
+with concurrency one and do not treat these safeguards as a distributed lease.
 
 Vector similarity queries use the mapped vector model and pgvector's
 SQLAlchemy expressions. The database health check uses a SQLAlchemy expression
@@ -154,5 +172,6 @@ changing an approved dependency.
 Import checks analyze static imports, not arbitrary dynamic imports or direct
 SQL. They cannot prove data ownership, transaction boundaries, or runtime
 behavior; those also require focused tests and review. The optional PostgreSQL
-test exercises index replacement, rollback, and source metadata in an isolated
-schema; see the [backend guide](../backend/README.md).
+tests exercise index replacement, rollback, source metadata, dispatch and worker
+recovery against isolated PostgreSQL resources; see the
+[backend guide](../backend/README.md).

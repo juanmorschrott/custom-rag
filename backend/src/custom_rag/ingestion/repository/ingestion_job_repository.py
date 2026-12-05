@@ -1,7 +1,9 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from uuid import UUID
 
+from sqlalchemy import func
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
@@ -26,6 +28,32 @@ class IngestionJobRepository:
         session.commit()
         session.refresh(job)
         return job
+
+    @staticmethod
+    def pending_dispatch(session: Session) -> IngestionJob | None:
+        return session.exec(
+            select(IngestionJob)
+            .where(
+                IngestionJob.status == JobStatus.QUEUED,
+                col(IngestionJob.dispatched_at).is_(None),
+            )
+            .order_by(col(IngestionJob.created_at))
+            .with_for_update(skip_locked=True)
+        ).first()
+
+    @staticmethod
+    @contextmanager
+    def execution_lock(engine: Engine) -> Generator[bool, None, None]:
+        with engine.connect() as connection:
+            acquired = bool(connection.scalar(select(func.pg_try_advisory_lock(873252108))))
+            connection.commit()
+            try:
+                yield acquired
+            finally:
+                if acquired:
+                    connection.rollback()
+                    connection.execute(select(func.pg_advisory_unlock(873252108)))
+                    connection.commit()
 
     @staticmethod
     def find(session: Session, job_id: UUID) -> IngestionJob | None:

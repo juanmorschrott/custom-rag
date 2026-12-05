@@ -14,6 +14,8 @@ Help readers find explanations of software concepts in their own technical PDF b
 2. The reader starts a library scan from the UI.
 3. The application extracts text page by page, uses PDF bookmarks as chapter boundaries when present, splits text into overlapping chunks, and indexes those chunks.
 4. The UI shows scan progress and per-book indexing status.
+5. If the worker is interrupted, the queued task can be delivered again and the
+   scan restarts. Already indexed books are skipped during that attempt.
 
 ### Search the books
 
@@ -29,6 +31,9 @@ Help readers find explanations of software concepts in their own technical PDF b
 - The generated answer uses the question's language and cites supporting passages by their result number.
 - The reader can inspect source passages independently of the generated answer.
 - Ingestion and search run locally using the services in Docker Compose; book PDFs remain on the host and are not committed to the repository.
+- A scan remains queued when the dispatcher or worker is unavailable. At most
+  one asynchronous scan job can be active; a simultaneous synchronous scan
+  returns HTTP 409 while another scan is running.
 
 ## Constraints and non-goals
 
