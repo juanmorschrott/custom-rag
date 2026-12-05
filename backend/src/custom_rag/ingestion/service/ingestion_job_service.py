@@ -36,7 +36,7 @@ class IngestionJobService:
     def start(session: Session) -> tuple[IngestionJob, bool]:
         with _job_start_lock:
             while True:
-                active_job = IngestionJobRepository.get_active(session)
+                active_job = IngestionJobRepository.find_active(session)
                 if active_job is not None:
                     logger.debug("Returning active ingestion job %s", active_job.id)
                     return active_job, False
@@ -53,7 +53,7 @@ class IngestionJobService:
 
     @staticmethod
     def dispatch_next(session: Session, publish: Callable[[str], None]) -> bool:
-        job = IngestionJobRepository.pending_dispatch(session)
+        job = IngestionJobRepository.find_next_pending_dispatch_for_update(session)
         if job is None:
             session.rollback()
             return False
@@ -65,7 +65,7 @@ class IngestionJobService:
 
     @staticmethod
     def find(session: Session, job_id: UUID) -> IngestionJob | None:
-        return IngestionJobRepository.find(session, job_id)
+        return IngestionJobRepository.find_by_id(session, job_id)
 
     @staticmethod
     def execute(job_id: UUID) -> bool:
@@ -73,7 +73,7 @@ class IngestionJobService:
             if not acquired:
                 return False
             with Session(engine) as session:
-                job = IngestionJobRepository.find(session, job_id)
+                job = IngestionJobRepository.find_by_id(session, job_id)
                 if job is None:
                     raise RuntimeError(f"Ingestion job not found: {job_id}")
                 if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
