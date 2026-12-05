@@ -1,0 +1,148 @@
+# Backend architecture
+
+**Status:** modular boundaries and the application ORM query policy are
+implemented. Changes must preserve the behavior described in the
+[product specification](../specs/product.md), the existing HTTP API, and stored
+data.
+
+## Principles
+
+The backend is a modular monolith: one deployable application contains modules
+organized by capability, each with a defined responsibility and owned data.
+Modules communicate through their public services, not through each other's
+internal code or database tables.
+
+Third-party packages and explicitly shared technical infrastructure may be
+used by multiple modules. Business logic, persistence models, repositories, and
+internal DTOs belong to their owning module and are not shared.
+
+## Structure
+
+```text
+backend/
+├── migrations/                  # Alembic migrations
+├── pyproject.toml               # Shared dependency management with uv
+├── src/custom_rag/              # Installable Python package
+│   ├── main.py                  # Application composition and startup
+│   ├── config.py                # Application configuration
+│   ├── shared/                  # Shared technical infrastructure
+│   │   ├── database.py
+│   │   ├── ollama.py
+│   │   ├── dependencies.py
+│   │   └── http.py
+│   ├── ingestion/               # PDF processing, catalog, and index
+│   │   ├── router.py
+│   │   ├── catalog_router.py
+│   │   ├── service.py
+│   │   ├── models.py
+│   │   ├── schema.py            # HTTP request and response models
+│   │   ├── dto.py               # Internal and service-transfer data
+│   │   ├── repository/
+│   │   │   ├── book_repository.py
+│   │   │   ├── book_chunk_repository.py
+│   │   │   ├── chapter_repository.py
+│   │   │   ├── ingestion_job_repository.py
+│   │   │   └── vector_store_repository.py
+│   │   └── queries.py           # Optional: complex ORM queries
+│   └── search/                  # Search orchestration and answer generation
+│       ├── router.py
+│       ├── service.py
+│       └── schema.py            # HTTP request and response models
+└── tests/
+```
+
+`src/` separates installable code from project files; `custom_rag` gives the
+application its own Python import namespace. The tree illustrates conventions,
+not mandatory files: add a repository or `queries.py` only when needed. Each
+module's `schema.py` contains its Pydantic HTTP request and response models.
+Data-transfer objects such as immutable dataclasses belong in their owning
+module's `dto.py`, distinct from database models and HTTP schemas. A dataclass
+that is not a transfer object need not be placed there. Cross-module service
+contracts remain accessible through the service, not by importing `dto.py`.
+Shared HTTP alias configuration belongs in `shared/`, not feature-specific
+models.
+
+Use classes for application logic, repositories, queries, models, DTOs, and
+infrastructure. HTTP route handlers may be module-level functions, including
+health routes in `main.py`; Alembic migration entrypoints are also exceptions.
+Processing components such as the chunker and PDF reader are classes in the
+owning module's `service.py`.
+
+## Module responsibilities and data ownership
+
+| Module | Responsibility | Owned data |
+|---|---|---|
+| `ingestion` | Process PDFs, track scan jobs, manage the catalog and index, and retrieve passages. | Ingestion jobs, books, chapters, chunks, and vectors. |
+| `search` | Embed a question, request relevant passages, and generate a grounded answer. | No database tables currently. |
+
+`ingestion` owns replacing a book's chapters, chunks, and vectors in one
+database transaction. `search` calls `ingestion.service` to retrieve passages;
+it does not query the vector table directly. The catalog endpoint belongs to
+`ingestion`.
+
+Cross-module calls use the owning module's service directly in-process. Services
+expose the operations and data contracts other modules need, not persistence
+models or repositories. The application injects the ingestion service into
+search; a separate `Protocol` is not required.
+
+The PostgreSQL database and connection resources are shared infrastructure,
+but sharing a database does not grant modules access to each other's tables.
+New tables must have a defined owner. Cross-module data needs must be served
+through the owner's service rather than a second module's repository or
+direct SQL access.
+
+## Dependency rules
+
+Allowed cross-module dependencies:
+
+```text
+search ──→ ingestion.service
+```
+
+- A module may import another module only through its `service.py`. Public
+  contracts used across modules must be exposed there; HTTP schemas are not
+  automatically public module contracts.
+- Modules may depend on `shared/`, application configuration, and third-party
+  libraries. `shared/` must not depend on feature modules.
+- `shared/` contains technical capabilities such as database connections and
+  the Ollama client. It must not become a home for module-specific business
+  rules, persistence models, repositories, or internal DTOs.
+- `main.py` composes the application and its dependencies; it does not contain
+  business use cases.
+- Within a module, routers handle HTTP validation and translation, services
+  coordinate use cases, and repositories encapsulate persistence. Services may
+  use the module's repositories and other modules' public services.
+- Dependencies between modules must remain acyclic. Add any new cross-module
+  dependency to this document before using it.
+
+## Persistence queries
+
+Application persistence queries must use mapped ORM models and SQLAlchemy
+expression APIs rather than handwritten SQL strings. Keep simple queries in
+repositories; put complex ORM queries in the owning module's `queries.py`.
+Use one class-based repository file per accessed table under `repository/`.
+Repositories encapsulate table operations; service-level operations involving
+multiple tables own their shared session and transaction. In particular,
+index replacement commits or rolls back chapters, chunks, vectors, and book
+status together, without intermediate commits. Alembic migrations manage
+schema changes separately.
+
+Vector similarity queries use the mapped vector model and pgvector's
+SQLAlchemy expressions. The database health check uses a SQLAlchemy expression
+without a model because it does not query application data.
+
+## Verification
+
+Import Linter contracts in `backend/pyproject.toml` protect module internals,
+restrict shared infrastructure dependencies, and detect cycles. Run
+`cd backend && uv run lint-imports`; the test suite also checks representative
+forbidden imports. Update the contracts when introducing a feature module or
+changing an approved dependency.
+
+The test suite also checks the class-first rule for application source; the
+Import Linter contracts do not enforce it. Import checks analyze static imports,
+not arbitrary dynamic imports or direct SQL. They cannot prove data ownership,
+transaction boundaries, or runtime behavior; those also require focused tests
+and review. The optional PostgreSQL test exercises index replacement,
+rollback, and source metadata in an isolated schema; see the
+[backend guide](../backend/README.md).

@@ -36,7 +36,10 @@ class Settings(BaseSettings):
             raise ValueError("Chunk overlap must be smaller than chunk size")
         return self
 
+    @staticmethod
+    @lru_cache
+    def get() -> "Settings":
+        return Settings()
 
-@lru_cache
-def get_settings() -> Settings:
-    return Settings()
+
+get_settings = Settings.get

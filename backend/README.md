@@ -30,11 +30,17 @@ From `backend/`:
 
 ```bash
 uv run pytest
+uv run lint-imports
 uv run ruff check src migrations tests
 uv run ruff format --check src migrations tests
 ```
 
 Python type checking and CI checks are not currently configured.
+
+To include the PostgreSQL integration test, set `CUSTOM_RAG_TEST_POSTGRES_URL` to
+a PostgreSQL database with pgvector installed, then run `uv run pytest`. The
+database user must be able to create and drop a temporary schema; the test uses
+and removes its own schema. Without this variable, the test is skipped.
 
 ## Existing databases
 

@@ -4,16 +4,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import desc
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from custom_rag.api.dependencies import OllamaDep
-from custom_rag.config import get_settings
-from custom_rag.database import get_session
-from custom_rag.ingestion.jobs import run_ingestion_job
-from custom_rag.ingestion.service import BookIngestionService
-from custom_rag.models import IngestionJob, JobStatus
-from custom_rag.schemas import IngestionJobResponse, ScanReportResponse
+from custom_rag.ingestion.models import IngestionJob
+from custom_rag.ingestion.repository.ingestion_job_repository import IngestionJobRepository
+from custom_rag.ingestion.schema import IngestionJobResponse, ScanReportResponse
+from custom_rag.ingestion.service import IngestionJobService, IngestionServiceDep
+from custom_rag.shared.database import get_session
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
@@ -27,27 +24,20 @@ def start_scan(
     session: SessionDep,
 ) -> IngestionJob:
     with _job_start_lock:
-        active_job = session.exec(
-            select(IngestionJob)
-            .where(IngestionJob.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
-            .order_by(desc(IngestionJob.created_at))
-        ).first()
+        active_job = IngestionJobRepository.get_active(session)
         if active_job is not None:
             logger.debug("Returning active ingestion job %s", active_job.id)
             return active_job
 
-        job = IngestionJob()
-        session.add(job)
-        session.commit()
-        session.refresh(job)
-        background_tasks.add_task(run_ingestion_job, job.id)
+        job = IngestionJobRepository.create(session)
+        background_tasks.add_task(IngestionJobService.run, job.id)
         logger.info("Started asynchronous ingestion job %s", job.id)
         return job
 
 
 @router.get("/jobs/{job_id}", response_model=IngestionJobResponse)
 def get_job(job_id: UUID, session: SessionDep) -> IngestionJob:
-    job = session.get(IngestionJob, job_id)
+    job = IngestionJobRepository.find(session, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Ingestion job not found")
     return job
@@ -55,10 +45,9 @@ def get_job(job_id: UUID, session: SessionDep) -> IngestionJob:
 
 @router.post("/scan", response_model=ScanReportResponse)
 def scan_books(
-    ollama: OllamaDep,
+    service: IngestionServiceDep,
     filename: Annotated[str | None, Query()] = None,
 ) -> ScanReportResponse:
-    service = BookIngestionService(get_settings(), ollama)
     report = service.scan_books(filename)
     return ScanReportResponse(
         discovered=report.discovered,

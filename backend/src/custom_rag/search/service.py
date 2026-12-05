@@ -1,19 +1,8 @@
 import logging
-from typing import Any
 
-from pgvector.sqlalchemy import Vector
-from sqlalchemy import bindparam, text
-from sqlmodel import Session
-
-from custom_rag.config import Settings
-from custom_rag.database import engine
-from custom_rag.ollama import OllamaClient
-from custom_rag.schemas import (
-    SearchResponse,
-    SearchResultResponse,
-    metadata_integer,
-    metadata_string,
-)
+from custom_rag.ingestion.service import BookIngestionService
+from custom_rag.search.schema import SearchResponse, SearchResultResponse
+from custom_rag.shared.ollama import OllamaClient
 
 logger = logging.getLogger(__name__)
 
@@ -26,65 +15,34 @@ SIMILARITY_THRESHOLD = 0.25
 RESULT_LIMIT = 5
 
 
-def search(query: str, settings: Settings, ollama: OllamaClient) -> SearchResponse:
-    query_embedding = ollama.embed([query])[0]
-    query_statement = text(
-        """
-        SELECT content, metadata,
-               1 - (embedding <=> :embedding) AS relevance
-        FROM vector_store
-        WHERE embedding <=> :embedding <= :maximum_distance
-        ORDER BY embedding <=> :embedding
-        LIMIT :result_limit
-        """
-    ).bindparams(bindparam("embedding", type_=Vector(settings.embedding_dimensions)))
+class SearchService:
+    def __init__(self, ollama: OllamaClient, ingestion: BookIngestionService) -> None:
+        self.ollama = ollama
+        self.ingestion = ingestion
 
-    with Session(engine) as session:
-        rows = (
-            session.execute(
-                query_statement,
-                {
-                    "embedding": query_embedding,
-                    "maximum_distance": 1 - SIMILARITY_THRESHOLD,
-                    "result_limit": RESULT_LIMIT,
-                },
-            )
-            .mappings()
-            .all()
+    def search(self, query: str) -> SearchResponse:
+        query_embedding = self.ollama.embed([query])[0]
+        passages = self.ingestion.find_passages(query_embedding, SIMILARITY_THRESHOLD, RESULT_LIMIT)
+        results = [SearchResultResponse.model_validate(passage) for passage in passages]
+        if not results:
+            logger.info("Search found no relevant passages")
+            return SearchResponse(query=query, answer=NO_RESULTS_ANSWER, results=[])
+
+        context = "\n\n".join(
+            self._format_source(index, result) for index, result in enumerate(results, start=1)
         )
+        answer = self.ollama.answer(
+            SYSTEM_INSTRUCTIONS,
+            f"Question: {query}\n\nBook passages:\n{context}",
+        )
+        logger.info("Search completed with %s source passage(s)", len(results))
+        return SearchResponse(query=query, answer=answer, results=results)
 
-    results = [_source_result(row["content"], row["metadata"], row["relevance"]) for row in rows]
-    if not results:
-        logger.info("Search found no relevant passages")
-        return SearchResponse(query=query, answer=NO_RESULTS_ANSWER, results=[])
-
-    context = "\n\n".join(
-        _format_source(index, result) for index, result in enumerate(results, start=1)
-    )
-    answer = ollama.answer(
-        SYSTEM_INSTRUCTIONS,
-        f"Question: {query}\n\nBook passages:\n{context}",
-    )
-    logger.info("Search completed with %s source passage(s)", len(results))
-    return SearchResponse(query=query, answer=answer, results=results)
-
-
-def _source_result(content: str, raw_metadata: Any, relevance: Any) -> SearchResultResponse:
-    metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
-    return SearchResultResponse(
-        book_title=metadata_string(metadata, "bookTitle"),
-        chapter=metadata_string(metadata, "chapter"),
-        page_start=metadata_integer(metadata, "pageStart"),
-        page_end=metadata_integer(metadata, "pageEnd"),
-        excerpt=content,
-        relevance=float(relevance) if relevance is not None else None,
-    )
-
-
-def _format_source(index: int, source: SearchResultResponse) -> str:
-    pages = (
-        f"p. {source.page_start}"
-        if source.page_start == source.page_end
-        else f"pp. {source.page_start}-{source.page_end}"
-    )
-    return f"[{index}] {source.book_title}, {source.chapter}, {pages}\n{source.excerpt}"
+    @staticmethod
+    def _format_source(index: int, source: SearchResultResponse) -> str:
+        pages = (
+            f"p. {source.page_start}"
+            if source.page_start == source.page_end
+            else f"pp. {source.page_start}-{source.page_end}"
+        )
+        return f"[{index}] {source.book_title}, {source.chapter}, {pages}\n{source.excerpt}"

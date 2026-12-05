@@ -79,7 +79,14 @@ The language model does not query PostgreSQL itself. The Python backend performs
 
 ## 3. Backend Organization
 
-The FastAPI application groups routes and services by feature: `api/search.py`, `api/catalog.py`, and `api/ingestion.py` expose the search, catalog, and ingestion APIs. This organization does not change the HTTP routes consumed by the frontend, including `POST /api/search` and the asynchronous ingestion job endpoints.
+The FastAPI application is organized as a modular monolith with `ingestion`
+and `search` feature packages. `ingestion` owns catalog and vector persistence;
+`search` calls its service directly to retrieve passages. This organization
+does not change the HTTP routes consumed by the frontend, including
+`POST /api/search` and the asynchronous ingestion job endpoints.
+
+The [backend architecture](backend-architecture.md) describes module boundaries,
+data ownership, and architectural checks.
 
 Ingestion runs as an in-process background task, while job progress is stored in PostgreSQL. A backend restart interrupts an active task; persisted active jobs are not automatically resumed.
 
