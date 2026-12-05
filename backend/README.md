@@ -37,12 +37,18 @@ uv run ty check src
 ```
 
 The [backend CI workflow](../.github/workflows/backend.yml) runs these checks
-and the PostgreSQL integration test on pushes and pull requests.
+and the PostgreSQL integration and API end-to-end tests on pushes and pull requests.
 
-To include the PostgreSQL integration test, set `CUSTOM_RAG_TEST_POSTGRES_URL` to
-a PostgreSQL database with pgvector installed, then run `uv run pytest`. The
-database user must be able to create and drop a temporary schema; the test uses
-and removes its own schema. Without this variable, the test is skipped.
+To include the PostgreSQL tests, set `CUSTOM_RAG_TEST_POSTGRES_URL` to
+a PostgreSQL server with pgvector available, then run `uv run pytest`. The
+database user must be able to create and drop schemas and databases and install
+the vector extension. The tests create and remove their own isolated resources.
+Without this variable, these tests are skipped.
+
+The API end-to-end test starts a separate backend process, generates a synthetic
+PDF, and uses a local deterministic Ollama stub. It tests ingestion, search,
+source metadata, and repeat ingestion without accessing your book library or
+downloading models. It does not evaluate real model quality or the frontend.
 
 ## Existing databases
 
