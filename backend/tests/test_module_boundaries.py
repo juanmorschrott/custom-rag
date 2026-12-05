@@ -19,7 +19,7 @@ import pytest
         ("search/service.py", "import custom_rag.ingestion.service.pdf", "Ingestion internals"),
         (
             "search/service.py",
-            "from custom_rag.ingestion.service.service import IndexService",
+            "from custom_rag.ingestion.service.index_service import IndexService",
             "Ingestion internals",
         ),
         ("search/service.py", "import custom_rag.ingestion.schema", "Ingestion internals"),
@@ -36,7 +36,7 @@ import pytest
         ),
         ("shared/http.py", "import custom_rag.ingestion.service", "Shared infrastructure"),
         (
-            "ingestion/service/service.py",
+            "ingestion/service/ingestion_job_service.py",
             "import custom_rag.search.service",
             "Application modules",
         ),

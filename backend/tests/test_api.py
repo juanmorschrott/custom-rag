@@ -197,7 +197,7 @@ def test_scan_response_does_not_expose_internal_outcome(
     )
     app.dependency_overrides[get_ingestion_service] = lambda: ingestion
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.IngestionJobService.scan_now",
+        "custom_rag.ingestion.service.ingestion_job_service.IngestionJobService.scan_now",
         lambda service, filename: service.scan_books(filename),
     )
 

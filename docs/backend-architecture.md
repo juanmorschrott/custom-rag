@@ -37,7 +37,9 @@ backend/
 │   │   ├── dispatcher.py        # Recoverable task publication
 │   │   ├── service/
 │   │   │   ├── __init__.py      # Public service entry point
-│   │   │   ├── service.py       # Main business logic and orchestration
+│   │   │   ├── index_service.py
+│   │   │   ├── book_ingestion_service.py
+│   │   │   ├── ingestion_job_service.py
 │   │   │   ├── pdf.py
 │   │   │   └── chunking.py
 │   │   ├── models.py
@@ -72,11 +74,11 @@ Use classes for stateful services, repositories, models, and DTOs. Stateless
 operations may be module-level functions, including simple services, queries,
 processing helpers, and framework callbacks. HTTP route handlers and Alembic
 migration entrypoints are also module-level functions.
-Keep the main business logic and orchestration in `service.py`. When separating
-supporting logic into multiple files, place `service.py` in a `service/` package
-alongside helper files such as `pdf.py`. Its `__init__.py` exposes the module's
-public services and contracts; other modules must not import implementation
-files directly.
+Keep business logic and orchestration in a module's service layer. When a module
+has multiple services or helper files, group them in a `service/` package. Its
+`__init__.py` exposes the module's public services and contracts; other modules
+must not import implementation files directly. Ingestion separates index
+operations, book processing, and job orchestration into individual services.
 
 ## Module responsibilities and data ownership
 
