@@ -138,6 +138,10 @@ Application persistence queries must use mapped ORM models and SQLAlchemy
 expression APIs rather than handwritten SQL strings. Keep simple queries in
 repositories; put complex ORM queries in the owning module's `queries.py`.
 Use one class-based repository file per accessed table under `repository/`.
+Use consistent verbs for equivalent operations: `find_*` returns an optional
+result, `require_*` raises when the result is absent, and `list_*` returns a
+collection. Include qualifiers such as `by_id` and `for_update` when relevant.
+Keep distinct names for operations with different inputs or behavior.
 Repositories encapsulate table operations; service-level operations involving
 multiple tables own their shared session and transaction. In particular,
 index replacement commits or rolls back chapters, chunks, vectors, and book

@@ -23,7 +23,7 @@ class VectorStoreRepository:
         session.add_all(vectors)
 
     @staticmethod
-    def find_passages(
+    def list_passages(
         session: Session, embedding: list[float], minimum_similarity: float, limit: int
     ) -> list[Passage]:
         rows = session.exec(find_passages_query(embedding, minimum_similarity, limit))

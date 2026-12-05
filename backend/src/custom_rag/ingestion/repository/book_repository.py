@@ -7,7 +7,7 @@ from custom_rag.ingestion.models import Book, BookStatus
 
 class BookRepository:
     @staticmethod
-    def list_books(session: Session) -> list[Book]:
+    def list_all(session: Session) -> list[Book]:
         return list(session.exec(select(Book).order_by(col(Book.title).asc())).all())
 
     @staticmethod
@@ -24,7 +24,7 @@ class BookRepository:
         return book.id, False
 
     @staticmethod
-    def require(session: Session, book_id: UUID) -> Book:
+    def require_by_id(session: Session, book_id: UUID) -> Book:
         book = session.get(Book, book_id)
         if book is None:
             raise RuntimeError(f"Book disappeared during indexing: {book_id}")

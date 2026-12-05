@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class IngestionJobRepository:
     @staticmethod
-    def get_active(session: Session) -> IngestionJob | None:
+    def find_active(session: Session) -> IngestionJob | None:
         return session.exec(
             select(IngestionJob)
             .where(col(IngestionJob.status).in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
@@ -30,7 +30,7 @@ class IngestionJobRepository:
         return job
 
     @staticmethod
-    def pending_dispatch(session: Session) -> IngestionJob | None:
+    def find_next_pending_dispatch_for_update(session: Session) -> IngestionJob | None:
         return session.exec(
             select(IngestionJob)
             .where(
@@ -56,7 +56,7 @@ class IngestionJobRepository:
                     connection.commit()
 
     @staticmethod
-    def find(session: Session, job_id: UUID) -> IngestionJob | None:
+    def find_by_id(session: Session, job_id: UUID) -> IngestionJob | None:
         return session.get(IngestionJob, job_id)
 
     @staticmethod

@@ -12,7 +12,7 @@ from custom_rag.ingestion.repository.vector_store_repository import VectorStoreR
 
 
 def list_books(session: Session) -> list[Book]:
-    return BookRepository.list_books(session)
+    return BookRepository.list_all(session)
 
 
 class IndexService:
@@ -25,13 +25,13 @@ class IndexService:
 
     def mark_failed(self, book_id: UUID) -> None:
         with Session(self.engine) as session, session.begin():
-            BookRepository.require(session, book_id).status = BookStatus.FAILED
+            BookRepository.require_by_id(session, book_id).status = BookStatus.FAILED
 
     def replace_index(
         self, book_id: UUID, chapters: list[IndexChapter], chunks: list[IndexChunk]
     ) -> None:
         with Session(self.engine) as session, session.begin():
-            book = BookRepository.require(session, book_id)
+            book = BookRepository.require_by_id(session, book_id)
             VectorStoreRepository.delete_for_book(session, book_id)
             BookChunkRepository.delete_for_book(session, book_id)
             ChapterRepository.delete_for_book(session, book_id)
@@ -81,6 +81,6 @@ class IndexService:
         self, embedding: list[float], minimum_similarity: float, limit: int
     ) -> list[Passage]:
         with Session(self.engine) as session:
-            return VectorStoreRepository.find_passages(
+            return VectorStoreRepository.list_passages(
                 session, embedding, minimum_similarity, limit
             )
