@@ -3,12 +3,11 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from custom_rag.ingestion.dto import BookScanResult, Passage, ScanReport
-from custom_rag.ingestion.service.service import (
-    BookIngestionService,
-    IndexService,
+from custom_rag.ingestion.service.book_ingestion_service import BookIngestionService
+from custom_rag.ingestion.service.index_service import IndexService, list_books
+from custom_rag.ingestion.service.ingestion_job_service import (
     IngestionBusyError,
     IngestionJobService,
-    list_books,
 )
 
 __all__ = [

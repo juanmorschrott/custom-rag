@@ -14,7 +14,7 @@ from custom_rag.ingestion.service import (
     IngestionJobService,
     pdf,
 )
-from custom_rag.ingestion.service.service import ALREADY_REGISTERED_MESSAGE
+from custom_rag.ingestion.service.book_ingestion_service import ALREADY_REGISTERED_MESSAGE
 from custom_rag.ingestion.tasks import run_ingestion
 from custom_rag.search.service import NO_RESULTS_ANSWER, SearchService
 from custom_rag.settings import Settings
@@ -142,13 +142,14 @@ def test_background_job_updates_progress_and_closes_ollama(monkeypatch) -> None:
 
     service.scan_books.side_effect = scan_books
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.OllamaClient", lambda settings: ollama
+        "custom_rag.ingestion.service.ingestion_job_service.OllamaClient", lambda settings: ollama
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.BookIngestionService", lambda *args: service
+        "custom_rag.ingestion.service.ingestion_job_service.BookIngestionService",
+        lambda *args: service,
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.IngestionJobRepository.update",
+        "custom_rag.ingestion.service.ingestion_job_service.IngestionJobRepository.update",
         lambda engine, job_id, update: update(job),
     )
 
@@ -167,13 +168,14 @@ def test_background_job_marks_failure_and_closes_ollama(monkeypatch) -> None:
     service = Mock(spec=BookIngestionService)
     service.discover_pdf_files.side_effect = RuntimeError("Discovery failed")
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.OllamaClient", lambda settings: ollama
+        "custom_rag.ingestion.service.ingestion_job_service.OllamaClient", lambda settings: ollama
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.BookIngestionService", lambda *args: service
+        "custom_rag.ingestion.service.ingestion_job_service.BookIngestionService",
+        lambda *args: service,
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.service.IngestionJobRepository.update",
+        "custom_rag.ingestion.service.ingestion_job_service.IngestionJobRepository.update",
         lambda engine, job_id, update: update(job),
     )
 
