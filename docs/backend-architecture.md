@@ -66,9 +66,10 @@ contracts remain accessible through the service, not by importing `dto.py`.
 Shared HTTP alias configuration belongs in `shared/`, not feature-specific
 models.
 
-Use classes for application logic, repositories, queries, models, DTOs, and
-infrastructure. HTTP route handlers may be module-level functions, including
-health routes in `main.py`; Alembic migration entrypoints are also exceptions.
+Use classes for stateful services, repositories, models, and DTOs. Stateless
+operations may be module-level functions, including simple services, queries,
+processing helpers, and framework callbacks. HTTP route handlers and Alembic
+migration entrypoints are also module-level functions.
 Keep the main business logic and orchestration in `service.py`. When separating
 supporting logic into multiple files, place `service.py` in a `service/` package
 alongside helper files such as `pdf.py`. Its `__init__.py` exposes the module's
@@ -117,9 +118,11 @@ search ──→ ingestion.service
   rules, persistence models, repositories, or internal DTOs.
 - `main.py` composes the application and its dependencies; it does not contain
   business use cases.
-- Within a module, routers handle HTTP validation and translation, services
-  coordinate use cases, and repositories encapsulate persistence. Services may
-  use the module's repositories and other modules' public services.
+- Within a module, routers handle HTTP validation and translation and call
+  services; services coordinate use cases and call repositories; repositories
+  encapsulate persistence. Routers must not directly import or call
+  repositories. Services may use the module's repositories and other modules'
+  public services.
 - Dependencies between modules must remain acyclic. Add any new cross-module
   dependency to this document before using it.
 
@@ -142,15 +145,14 @@ without a model because it does not query application data.
 ## Verification
 
 Import Linter contracts in `backend/pyproject.toml` protect module internals,
-restrict shared infrastructure dependencies, and detect cycles. Run
+restrict shared infrastructure dependencies and direct router-to-repository
+imports, and detect cycles. Run
 `cd backend && uv run lint-imports`; the test suite also checks representative
 forbidden imports. Update the contracts when introducing a feature module or
 changing an approved dependency.
 
-The test suite also checks the class-first rule for application source; the
-Import Linter contracts do not enforce it. Import checks analyze static imports,
-not arbitrary dynamic imports or direct SQL. They cannot prove data ownership,
-transaction boundaries, or runtime behavior; those also require focused tests
-and review. The optional PostgreSQL test exercises index replacement,
-rollback, and source metadata in an isolated schema; see the
-[backend guide](../backend/README.md).
+Import checks analyze static imports, not arbitrary dynamic imports or direct
+SQL. They cannot prove data ownership, transaction boundaries, or runtime
+behavior; those also require focused tests and review. The optional PostgreSQL
+test exercises index replacement, rollback, and source metadata in an isolated
+schema; see the [backend guide](../backend/README.md).

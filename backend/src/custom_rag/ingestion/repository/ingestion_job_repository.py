@@ -2,9 +2,8 @@ import logging
 from collections.abc import Callable
 from uuid import UUID
 
-from sqlalchemy import desc
 from sqlalchemy.engine import Engine
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from custom_rag.ingestion.models import IngestionJob, JobStatus
 
@@ -16,8 +15,8 @@ class IngestionJobRepository:
     def get_active(session: Session) -> IngestionJob | None:
         return session.exec(
             select(IngestionJob)
-            .where(IngestionJob.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
-            .order_by(desc(IngestionJob.created_at))
+            .where(col(IngestionJob.status).in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
+            .order_by(col(IngestionJob.created_at).desc())
         ).first()
 
     @staticmethod

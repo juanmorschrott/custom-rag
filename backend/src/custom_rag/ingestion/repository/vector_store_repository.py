@@ -6,7 +6,7 @@ from sqlmodel import Session, col
 
 from custom_rag.ingestion.dto import Passage
 from custom_rag.ingestion.models import VectorStore
-from custom_rag.ingestion.queries import VectorQueries
+from custom_rag.ingestion.queries import find_passages as find_passages_query
 
 
 class VectorStoreRepository:
@@ -26,7 +26,7 @@ class VectorStoreRepository:
     def find_passages(
         session: Session, embedding: list[float], minimum_similarity: float, limit: int
     ) -> list[Passage]:
-        rows = session.execute(VectorQueries.find_passages(embedding, minimum_similarity, limit))
+        rows = session.exec(find_passages_query(embedding, minimum_similarity, limit))
         return [
             VectorStoreRepository._passage(content, metadata, relevance)
             for content, metadata, relevance in rows

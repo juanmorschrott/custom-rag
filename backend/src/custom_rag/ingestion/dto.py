@@ -1,6 +1,13 @@
 from dataclasses import dataclass
+from enum import StrEnum
 
 from custom_rag.ingestion.models import BookStatus
+
+
+class ScanOutcome(StrEnum):
+    INDEXED = "indexed"
+    SKIPPED = "skipped"
+    FAILED = "failed"
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,7 @@ class BookScanResult:
     page_count: int
     chunk_count: int
     message: str
+    outcome: ScanOutcome
 
 
 @dataclass(frozen=True)

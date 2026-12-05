@@ -7,6 +7,7 @@ from custom_rag.ingestion.service.service import (
     BookIngestionService,
     IndexService,
     IngestionJobService,
+    list_books,
 )
 
 __all__ = [
@@ -18,13 +19,12 @@ __all__ = [
     "Passage",
     "ScanReport",
     "get_ingestion_service",
+    "list_books",
 ]
 
 
-class IngestionServiceProvider:
-    def __call__(self, request: Request) -> BookIngestionService:
-        return request.app.state.ingestion_service
+def get_ingestion_service(request: Request) -> BookIngestionService:
+    return request.app.state.ingestion_service
 
 
-get_ingestion_service = IngestionServiceProvider()
 IngestionServiceDep = Annotated[BookIngestionService, Depends(get_ingestion_service)]

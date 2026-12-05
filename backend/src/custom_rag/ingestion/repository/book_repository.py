@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from custom_rag.ingestion.models import Book, BookStatus
 
@@ -8,7 +8,7 @@ from custom_rag.ingestion.models import Book, BookStatus
 class BookRepository:
     @staticmethod
     def list_books(session: Session) -> list[Book]:
-        return list(session.exec(select(Book).order_by(Book.title.asc())).all())
+        return list(session.exec(select(Book).order_by(col(Book.title).asc())).all())
 
     @staticmethod
     def start_indexing(

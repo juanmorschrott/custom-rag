@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import delete
-from sqlmodel import Session
+from sqlmodel import Session, col
 
 from custom_rag.ingestion.dto import IndexChapter
 from custom_rag.ingestion.models import Chapter
@@ -10,7 +10,7 @@ from custom_rag.ingestion.models import Chapter
 class ChapterRepository:
     @staticmethod
     def delete_for_book(session: Session, book_id: UUID) -> None:
-        session.exec(delete(Chapter).where(Chapter.book_id == book_id))
+        session.exec(delete(Chapter).where(col(Chapter.book_id) == book_id))
 
     @staticmethod
     def add_for_book(

@@ -27,6 +27,7 @@ dev = [
     "import-linter>=2.17",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "ty>=1.2.0",
 ]
 
 [tool.pytest.ini_options]
@@ -60,6 +61,17 @@ forbidden_modules = [
     "custom_rag.ingestion",
     "custom_rag.search",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Routers do not import repositories"
+type = "forbidden"
+source_modules = [
+    "custom_rag.ingestion.router",
+    "custom_rag.ingestion.catalog_router",
+    "custom_rag.search.router",
+]
+forbidden_modules = ["custom_rag.ingestion.repository"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Application modules have no dependency cycles"

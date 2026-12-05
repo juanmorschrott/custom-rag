@@ -3,7 +3,7 @@ from pathlib import Path
 import pymupdf
 
 from custom_rag.ingestion.dto import ChapterBoundary
-from custom_rag.ingestion.service.pdf import PdfReader
+from custom_rag.ingestion.service.pdf import detect_chapters, extract_pages, sanitize_text
 
 
 def test_extracts_text_with_one_based_page_numbers(tmp_path: Path) -> None:
@@ -14,7 +14,7 @@ def test_extracts_text_with_one_based_page_numbers(tmp_path: Path) -> None:
     document.save(pdf_path)
     document.close()
 
-    assert PdfReader.extract_pages(pdf_path) == [(1, "First page"), (2, "Second page")]
+    assert extract_pages(pdf_path) == [(1, "First page"), (2, "Second page")]
 
 
 def test_derives_chapter_ranges_from_bookmarks(tmp_path: Path) -> None:
@@ -26,7 +26,7 @@ def test_derives_chapter_ranges_from_bookmarks(tmp_path: Path) -> None:
     document.save(pdf_path)
     document.close()
 
-    assert PdfReader.detect_chapters(pdf_path) == [
+    assert detect_chapters(pdf_path) == [
         ChapterBoundary(1, "Front matter", 1, 1),
         ChapterBoundary(2, "Foundations", 2, 2),
         ChapterBoundary(3, "Design", 3, 4),
@@ -41,8 +41,8 @@ def test_uses_unclassified_chapter_without_bookmarks(tmp_path: Path) -> None:
     document.save(pdf_path)
     document.close()
 
-    assert PdfReader.detect_chapters(pdf_path) == [ChapterBoundary(1, "Unclassified", 1, 2)]
+    assert detect_chapters(pdf_path) == [ChapterBoundary(1, "Unclassified", 1, 2)]
 
 
 def test_removes_null_bytes() -> None:
-    assert PdfReader.sanitize_text("text before\x00 and after") == "text before and after"
+    assert sanitize_text("text before\x00 and after") == "text before and after"

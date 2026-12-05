@@ -33,9 +33,11 @@ uv run pytest
 uv run lint-imports
 uv run ruff check src migrations tests
 uv run ruff format --check src migrations tests
+uv run ty check src
 ```
 
-Python type checking and CI checks are not currently configured.
+The [backend CI workflow](../.github/workflows/backend.yml) runs these checks
+and the PostgreSQL integration test on pushes and pull requests.
 
 To include the PostgreSQL integration test, set `CUSTOM_RAG_TEST_POSTGRES_URL` to
 a PostgreSQL database with pgvector installed, then run `uv run pytest`. The

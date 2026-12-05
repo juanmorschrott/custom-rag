@@ -1,4 +1,3 @@
-import ast
 import os
 import shutil
 import subprocess
@@ -25,6 +24,16 @@ import pytest
         ),
         ("search/service.py", "import custom_rag.ingestion.schema", "Ingestion internals"),
         ("search/service.py", "import custom_rag.ingestion", "Ingestion internals"),
+        (
+            "ingestion/router.py",
+            "import custom_rag.ingestion.repository.ingestion_job_repository",
+            "Routers do not import repositories",
+        ),
+        (
+            "ingestion/catalog_router.py",
+            "import custom_rag.ingestion.repository.book_repository",
+            "Routers do not import repositories",
+        ),
         ("shared/http.py", "import custom_rag.ingestion.service", "Shared infrastructure"),
         (
             "ingestion/service/service.py",
@@ -59,19 +68,3 @@ def test_architecture_rejects_forbidden_imports(
     assert any(
         expected_contract in line and "BROKEN" in line for line in result.stdout.splitlines()
     ), result.stdout
-
-
-def test_module_level_functions_are_limited_to_http_routes() -> None:
-    package = Path(__file__).resolve().parents[1] / "src/custom_rag"
-    for path in package.rglob("*.py"):
-        tree = ast.parse(path.read_text())
-        functions = [
-            node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
-        if path.name.endswith("router.py"):
-            continue
-        if path.name == "main.py":
-            functions = [node for node in functions if node.name != "health"]
-        assert not functions, (
-            f"{path}: unexpected module-level functions: {[f.name for f in functions]}"
-        )

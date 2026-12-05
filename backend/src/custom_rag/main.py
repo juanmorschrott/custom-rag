@@ -1,5 +1,5 @@
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import httpx
@@ -20,28 +20,24 @@ settings = get_settings()
 logger = logging.getLogger(__name__)
 
 
-class ApplicationLifecycle:
-    @staticmethod
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
-            app.state.ollama = OllamaClient(settings, client)
-            app.state.ingestion_service = BookIngestionService(
-                settings, app.state.ollama, IndexService(engine)
-            )
-            yield
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    with httpx.Client(timeout=settings.ollama_timeout_seconds) as client:
+        app.state.ollama = OllamaClient(settings, client)
+        app.state.ingestion_service = BookIngestionService(
+            settings, app.state.ollama, IndexService(engine)
+        )
+        yield
 
 
-class ErrorHandlers:
-    @staticmethod
-    async def ollama(request: Request, error: OllamaError) -> JSONResponse:
-        logger.error("Ollama service request failed: %s", error)
-        return JSONResponse(status_code=503, content={"detail": "Ollama service unavailable"})
+async def ollama_error_handler(request: Request, error: Exception) -> JSONResponse:
+    logger.error("Ollama service request failed: %s", error)
+    return JSONResponse(status_code=503, content={"detail": "Ollama service unavailable"})
 
 
 app = FastAPI(
     title="Custom RAG API",
-    lifespan=ApplicationLifecycle.lifespan,
+    lifespan=lifespan,
     telemetry={"tracing": False, "metrics": False, "logs": False},
 )
 app.add_middleware(
@@ -55,7 +51,7 @@ app.include_router(ingestion_router)
 app.include_router(search_router)
 
 
-app.add_exception_handler(OllamaError, ErrorHandlers.ollama)
+app.add_exception_handler(OllamaError, ollama_error_handler)
 
 
 @app.get("/health")

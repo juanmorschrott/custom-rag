@@ -3,14 +3,14 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from custom_rag.config import Settings
-from custom_rag.ingestion.dto import BookScanResult, ChapterBoundary, Passage
+from custom_rag.ingestion.dto import BookScanResult, ChapterBoundary, Passage, ScanOutcome
 from custom_rag.ingestion.models import BookStatus, IngestionJob, JobStatus
 from custom_rag.ingestion.service import (
     BookIngestionService,
     IndexService,
     IngestionJobService,
+    pdf,
 )
-from custom_rag.ingestion.service.pdf import PdfReader
 from custom_rag.ingestion.service.service import ALREADY_REGISTERED_MESSAGE
 from custom_rag.search.service import NO_RESULTS_ANSWER, SearchService
 from custom_rag.shared.ollama import OllamaClient
@@ -51,15 +51,15 @@ def test_search_skips_generation_when_ingestion_has_no_passages() -> None:
 
 
 def test_ingestion_sends_index_data_to_repository(tmp_path: Path, monkeypatch) -> None:
-    pdf = tmp_path / "book.pdf"
-    pdf.write_bytes(b"test pdf")
+    pdf_path = tmp_path / "book.pdf"
+    pdf_path.write_bytes(b"test pdf")
     monkeypatch.setattr(
-        PdfReader,
+        pdf,
         "extract_pages",
         lambda path: [(1, "Text <|token|> here")],
     )
     monkeypatch.setattr(
-        PdfReader,
+        pdf,
         "detect_chapters",
         lambda path: [ChapterBoundary(1, "Chapter", 1, 1)],
     )
@@ -94,6 +94,7 @@ def test_ingestion_skips_already_indexed_book(tmp_path: Path) -> None:
     report = BookIngestionService(Settings(books_directory=tmp_path), ollama, books).scan_books()
 
     assert report.skipped == 1
+    assert report.books[0].outcome == ScanOutcome.SKIPPED
     assert report.books[0].message == ALREADY_REGISTERED_MESSAGE
     books.replace_index.assert_not_called()
     ollama.embed.assert_not_called()
@@ -101,9 +102,9 @@ def test_ingestion_skips_already_indexed_book(tmp_path: Path) -> None:
 
 def test_ingestion_marks_book_failed_on_embedding_error(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "book.pdf").write_bytes(b"test pdf")
-    monkeypatch.setattr(PdfReader, "extract_pages", lambda path: [(1, "Text")])
+    monkeypatch.setattr(pdf, "extract_pages", lambda path: [(1, "Text")])
     monkeypatch.setattr(
-        PdfReader,
+        pdf,
         "detect_chapters",
         lambda path: [ChapterBoundary(1, "Chapter", 1, 1)],
     )
@@ -130,7 +131,9 @@ def test_background_job_updates_progress_and_closes_ollama(monkeypatch) -> None:
     def scan_books(*, on_file_started, on_file_finished) -> None:
         on_file_started("book.pdf")
         assert job.current_filename == "book.pdf"
-        on_file_finished(BookScanResult("book.pdf", BookStatus.INDEXED, 1, 1, "Indexed"))
+        on_file_finished(
+            BookScanResult("book.pdf", BookStatus.INDEXED, 1, 1, "Indexed", ScanOutcome.INDEXED)
+        )
 
     service.scan_books.side_effect = scan_books
     monkeypatch.setattr(
@@ -175,3 +178,14 @@ def test_background_job_marks_failure_and_closes_ollama(monkeypatch) -> None:
     assert job.last_error == "Discovery failed"
     assert job.finished_at is not None
     ollama.close.assert_called_once()
+
+
+def test_job_counters_use_outcome_not_message() -> None:
+    job = IngestionJob()
+    skipped = BookScanResult(
+        "book.pdf", BookStatus.INDEXED, 0, 0, "Different message", ScanOutcome.SKIPPED
+    )
+    IngestionJobService._record_result(job, skipped)
+
+    assert job.skipped_files == 1
+    assert job.indexed_files == 0

@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 from uuid import UUID
 
 from sqlalchemy.engine import Engine
@@ -16,17 +17,25 @@ from custom_rag.ingestion.dto import (
     IndexChunk,
     PageText,
     Passage,
+    ScanOutcome,
     ScanReport,
     TextChunk,
 )
-from custom_rag.ingestion.models import BookChunk, BookStatus, IngestionJob, JobStatus, VectorStore
+from custom_rag.ingestion.models import (
+    Book,
+    BookChunk,
+    BookStatus,
+    IngestionJob,
+    JobStatus,
+    VectorStore,
+)
 from custom_rag.ingestion.repository.book_chunk_repository import BookChunkRepository
 from custom_rag.ingestion.repository.book_repository import BookRepository
 from custom_rag.ingestion.repository.chapter_repository import ChapterRepository
 from custom_rag.ingestion.repository.ingestion_job_repository import IngestionJobRepository
 from custom_rag.ingestion.repository.vector_store_repository import VectorStoreRepository
-from custom_rag.ingestion.service.chunking import TextChunker
-from custom_rag.ingestion.service.pdf import PdfReader
+from custom_rag.ingestion.service import pdf
+from custom_rag.ingestion.service.chunking import chunk_pages
 from custom_rag.shared.database import engine
 from custom_rag.shared.ollama import OllamaClient
 
@@ -35,6 +44,11 @@ logger = logging.getLogger(__name__)
 ALREADY_REGISTERED_MESSAGE = "Already registered: checksum matches an existing book"
 NO_TEXT_MESSAGE = "No extractable text found; scanned PDFs need OCR"
 EMBEDDING_BATCH_SIZE = 50
+_job_start_lock = Lock()
+
+
+def list_books(session: Session) -> list[Book]:
+    return BookRepository.list_books(session)
 
 
 class IndexService:
@@ -151,7 +165,7 @@ class BookIngestionService:
                 on_file_finished(result)
 
         ingested = sum(result.status == BookStatus.INDEXED for result in results)
-        skipped = sum(result.message == ALREADY_REGISTERED_MESSAGE for result in results)
+        skipped = sum(result.outcome == ScanOutcome.SKIPPED for result in results)
         failed = sum(result.status == BookStatus.FAILED for result in results)
         logger.info(
             "Book scan completed: discovered=%s, indexed=%s, skipped=%s, failed=%s",
@@ -174,12 +188,17 @@ class BookIngestionService:
             )
             if already_indexed:
                 return BookScanResult(
-                    filename, BookStatus.INDEXED, 0, 0, ALREADY_REGISTERED_MESSAGE
+                    filename,
+                    BookStatus.INDEXED,
+                    0,
+                    0,
+                    ALREADY_REGISTERED_MESSAGE,
+                    ScanOutcome.SKIPPED,
                 )
 
-            page_texts = PdfReader.extract_pages(pdf_path)
+            page_texts = pdf.extract_pages(pdf_path)
             page_count = len(page_texts)
-            chunks = TextChunker.chunk_pages(
+            chunks = chunk_pages(
                 [PageText(number, content) for number, content in page_texts],
                 self.settings.chunk_size,
                 self.settings.chunk_overlap,
@@ -189,9 +208,11 @@ class BookIngestionService:
                 logger.warning(
                     "No extractable text found in PDF '%s'; OCR may be required", filename
                 )
-                return BookScanResult(filename, BookStatus.FAILED, page_count, 0, NO_TEXT_MESSAGE)
+                return BookScanResult(
+                    filename, BookStatus.FAILED, page_count, 0, NO_TEXT_MESSAGE, ScanOutcome.FAILED
+                )
 
-            chapters = PdfReader.detect_chapters(pdf_path)
+            chapters = pdf.detect_chapters(pdf_path)
             embeddings = self._embed_chunks(chunks)
             if len(chunks) != len(embeddings):
                 raise RuntimeError("Embedding count did not match chunk count")
@@ -219,13 +240,16 @@ class BookIngestionService:
                 page_count,
                 len(chunks),
                 "Text and embeddings indexed with page references",
+                ScanOutcome.INDEXED,
             )
         except Exception as error:
             logger.exception("Failed to ingest PDF '%s'", filename)
             if book_id is not None:
                 self._books.mark_failed(book_id)
             message = str(error) or "PDF processing failed"
-            return BookScanResult(filename, BookStatus.FAILED, page_count, 0, message)
+            return BookScanResult(
+                filename, BookStatus.FAILED, page_count, 0, message, ScanOutcome.FAILED
+            )
 
     def _embed_chunks(self, chunks: list[TextChunk]) -> list[list[float]]:
         texts = [self._sanitize_for_embedding(chunk.text) for chunk in chunks]
@@ -250,6 +274,21 @@ class BookIngestionService:
 
 
 class IngestionJobService:
+    @staticmethod
+    def start(session: Session) -> tuple[IngestionJob, bool]:
+        with _job_start_lock:
+            active_job = IngestionJobRepository.get_active(session)
+            if active_job is not None:
+                logger.debug("Returning active ingestion job %s", active_job.id)
+                return active_job, False
+            job = IngestionJobRepository.create(session)
+            logger.info("Started asynchronous ingestion job %s", job.id)
+            return job, True
+
+    @staticmethod
+    def find(session: Session, job_id: UUID) -> IngestionJob | None:
+        return IngestionJobRepository.find(session, job_id)
+
     @staticmethod
     def run(job_id: UUID) -> None:
         settings = get_settings()
@@ -294,9 +333,9 @@ class IngestionJobService:
     def _record_result(job: IngestionJob, result: BookScanResult) -> None:
         job.processed_files += 1
         job.current_filename = None
-        if result.message.startswith("Already registered"):
+        if result.outcome == ScanOutcome.SKIPPED:
             job.skipped_files += 1
-        elif result.status == BookStatus.INDEXED:
+        elif result.outcome == ScanOutcome.INDEXED:
             job.indexed_files += 1
         else:
             job.failed_files += 1
