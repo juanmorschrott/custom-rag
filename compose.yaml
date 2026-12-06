@@ -31,7 +31,7 @@ services:
       context: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://custom_rag:custom_rag@postgres:5432/custom_rag
-      BOOKS_DIRECTORY: /app/data/books
+      BOOKS_DIRECTORY: /app/data
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_CHAT_MODEL: qwen2.5:3b
       OLLAMA_EMBEDDING_MODEL: embeddinggemma:latest
@@ -39,7 +39,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./data/books:/app/data/books:ro
+      - ./data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
       interval: 5s
@@ -67,14 +67,14 @@ services:
     command: ["celery", "-A", "custom_rag.ingestion.tasks:celery_app", "worker", "--pool=solo", "--concurrency=1", "--loglevel=INFO"]
     environment:
       DATABASE_URL: postgresql+psycopg://custom_rag:custom_rag@postgres:5432/custom_rag
-      BOOKS_DIRECTORY: /app/data/books
+      BOOKS_DIRECTORY: /app/data
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_CHAT_MODEL: qwen2.5:3b
       OLLAMA_EMBEDDING_MODEL: embeddinggemma:latest
       EMBEDDING_DIMENSIONS: 768
       INGESTION_TASK_VISIBILITY_TIMEOUT: ${INGESTION_TASK_VISIBILITY_TIMEOUT:-86400}
     volumes:
-      - ./data/books:/app/data/books:ro
+      - ./data:/app/data:ro
     depends_on:
       backend:
         condition: service_healthy

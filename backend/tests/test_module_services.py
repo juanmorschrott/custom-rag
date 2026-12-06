@@ -55,6 +55,26 @@ def test_search_skips_generation_when_ingestion_has_no_passages() -> None:
     ollama.answer.assert_not_called()
 
 
+def test_default_library_discovers_pdfs_in_data_and_existing_books_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    old_books = data / "books"
+    old_books.mkdir(parents=True)
+    (data / "new.PDF").touch()
+    (data / "notes.txt").touch()
+    (old_books / "existing.pdf").touch()
+    (tmp_path / "backend").mkdir()
+    monkeypatch.chdir(tmp_path / "backend")
+    monkeypatch.delenv("BOOKS_DIRECTORY", raising=False)
+
+    service = BookIngestionService(
+        Settings(_env_file=None), Mock(spec=OllamaClient), Mock(spec=IndexService)
+    )
+
+    assert service.discover_pdf_files() == [old_books / "existing.pdf", data / "new.PDF"]
+
+
 def test_ingestion_sends_index_data_to_repository(tmp_path: Path, monkeypatch) -> None:
     pdf_path = tmp_path / "book.pdf"
     pdf_path.write_bytes(b"test pdf")

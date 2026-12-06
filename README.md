@@ -2,13 +2,15 @@
 
 Find where software concepts are explained in your technical books, with book, chapter, and page references.
 
-#### Injest Books
+#### Library
 
-![Custom RAG ingestion](docs/images/injest.png)
+![Library with PDF upload and indexing status](docs/images/injest.png)
 
 #### Search
 
 ![Custom RAG search result](docs/images/search.png)
+
+Screenshots use illustrative books and search results.
 
 ## Architecture Documentation
 
@@ -38,9 +40,11 @@ docker compose exec ollama ollama pull embeddinggemma:latest
 docker compose exec ollama ollama pull qwen2.5:3b
 ```
 
-Copy PDFs to `data/books/` (subfolders are supported), open [http://localhost:3000](http://localhost:3000), select **Library**, and click **Scan library**. Progress and per-book status appear in the UI. You can then search from **Search**.
+Open [http://localhost:3000](http://localhost:3000), select **Library**, and drag PDF files into the upload area or use **Choose PDF files**. To upload a folder, use **Add folder**; PDFs in subfolders are included and other files are ignored. Each PDF must be valid, not require a password to open, and be no larger than 500 MiB. The UI shows upload progress and starts a scan when the uploads finish. Once indexing completes, search from **Search**.
 
-The PDFs stay local and are excluded from Git. Scanned/image-only PDFs need OCR. CPU inference works but may be slow.
+The service keeps its own copies under `data/uploads/`, skips files with identical content, and does not overwrite different PDFs with the same name. The original folder structure is not preserved, and later changes to your original files are not synchronized. Folder selection depends on browser support; use **Choose PDF files** if it is unavailable. Keep the page open until the upload finishes and the scan starts; if interrupted, use **Scan library** to index any copies already uploaded.
+
+Alternatively, copy PDFs directly into `data/` and click **Scan library**. Subfolders, including the previous `data/books/`, are supported; only `.pdf` files are scanned. The library lives on the server host and is excluded from Git. Scanned/image-only PDFs need OCR. CPU inference works but may be slow. The application has no authentication; expose it only to trusted users and networks.
 
 CLI shortcuts are also available: `make up`, `make models`, `make index-books`, `make search QUERY="your question"`, and `make down`.
 

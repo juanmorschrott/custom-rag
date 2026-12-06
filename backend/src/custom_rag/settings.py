@@ -13,7 +13,7 @@ class Settings(BaseSettings):
         default="postgresql+psycopg://custom_rag:custom_rag@localhost:5433/custom_rag",
         validation_alias=AliasChoices("DATABASE_URL", "SPRING_DATASOURCE_URL"),
     )
-    books_directory: Path = Field(default=Path("../data/books"), validation_alias="BOOKS_DIRECTORY")
+    books_directory: Path = Field(default=Path("../data"), validation_alias="BOOKS_DIRECTORY")
     ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "qwen2.5:3b"
     ollama_embedding_model: str = "embeddinggemma:latest"

@@ -20,6 +20,10 @@ class IngestionJobResponse(ApiModel):
     finished_at: datetime | None
 
 
+class UploadResponse(ApiModel):
+    saved: bool
+
+
 class BookSummaryResponse(ApiModel):
     id: UUID
     title: str

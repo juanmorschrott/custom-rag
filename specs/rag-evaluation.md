@@ -34,7 +34,7 @@ Do not invent expected facts or page numbers. Keep the case set small and stable
 ## Run
 
 1. Start the Docker Compose stack and pull the models (`docker compose up --build -d`, then `make models`).
-2. Put the evaluation books under `data/books/` and index them using **Scan library** or `make index-books`.
+2. Put the evaluation books under `data/` and index them using **Scan library** or `make index-books`.
 3. Add cases to `specs/rag-evaluation.json`.
 4. Run `make rag-eval`. Set `API_URL` to target a different backend, for example `make rag-eval API_URL=http://localhost:8081`.
 
