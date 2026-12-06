@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import './App.css'
 
 type SearchResult = {
@@ -45,6 +45,33 @@ type IngestionJob = {
 }
 
 const activeJobStorageKey = 'custom-rag-active-ingestion-job'
+const maxPdfBytes = 500 * 1024 * 1024
+
+function uploadPdf(file: File, onProgress: (loaded: number) => void): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', '/api/ingestion/uploads')
+    request.upload.onprogress = (event) => onProgress(event.loaded)
+    request.onerror = () => reject(new Error('Network error during upload.'))
+    request.onload = () => {
+      try {
+        const body: unknown = JSON.parse(request.responseText)
+        if (request.status >= 200 && request.status < 300 && typeof body === 'object' && body !== null && 'saved' in body && typeof body.saved === 'boolean') {
+          resolve(body.saved)
+        } else if (typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string') {
+          reject(new Error(body.detail))
+        } else {
+          reject(new Error(`Upload failed (${request.status}).`))
+        }
+      } catch {
+        reject(new Error(`Upload failed (${request.status}).`))
+      }
+    }
+    const form = new FormData()
+    form.append('file', file, file.name)
+    request.send(form)
+  })
+}
 
 async function requestBooks(): Promise<CatalogBook[]> {
   const response = await fetch('/api/books')
@@ -68,6 +95,12 @@ function App() {
   const [jobId, setJobId] = useState(() => window.localStorage.getItem(activeJobStorageKey))
   const [job, setJob] = useState<IngestionJob | null>(null)
   const [startingScan, setStartingScan] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadMessage, setUploadMessage] = useState('')
+  const [uploadError, setUploadError] = useState('')
+  const filesInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -163,8 +196,84 @@ function App() {
     }
   }
 
+  async function startUploadedScan() {
+    for (;;) {
+      const result = await fetch('/api/ingestion/uploads/scan', { method: 'POST' })
+      if (result.ok) {
+        const startedJob = await result.json() as IngestionJob
+        window.localStorage.setItem(activeJobStorageKey, startedJob.id)
+        setJob(startedJob)
+        setJobId(startedJob.id)
+        return
+      }
+      if (result.status !== 409) throw new Error(`Could not start scan (${result.status}).`)
+      const body: unknown = await result.json()
+      if (typeof body !== 'object' || body === null || !('detail' in body) || typeof body.detail !== 'object' || body.detail === null || !('activeJobId' in body.detail) || typeof body.detail.activeJobId !== 'string') {
+        throw new Error('Could not read the active scan status.')
+      }
+      const activeId = body.detail.activeJobId
+      setUploadMessage('Waiting for the current scan to finish before scanning uploaded books...')
+      for (;;) {
+        const response = await fetch(`/api/ingestion/jobs/${activeId}`)
+        if (!response.ok) throw new Error(`Could not read scan status (${response.status}).`)
+        const active = await response.json() as IngestionJob
+        setJob(active)
+        if (!['QUEUED', 'RUNNING'].includes(active.status)) break
+        await new Promise((resolve) => window.setTimeout(resolve, 3000))
+      }
+    }
+  }
+
+  async function addBooks(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (!selected.length) return
+    const files = selected.filter((file) => file.name.toLowerCase().endsWith('.pdf'))
+    setUploadError('')
+    if (!files.length) {
+      setUploadError('No PDF files found in the selection.')
+      return
+    }
+    setUploading(true)
+    setUploadProgress(0)
+    setLibraryError('')
+    setUploadMessage('')
+    let saved = 0
+    let skipped = 0
+    const errors: string[] = []
+    try {
+      for (const [index, file] of files.entries()) {
+        if (file.size > maxPdfBytes) {
+          errors.push(`${file.name}: exceeds the 500 MiB limit`)
+        } else {
+          try {
+            const added = await uploadPdf(file, (loaded) => {
+              setUploadProgress((index + Math.min(loaded / Math.max(file.size, 1), 1)) / files.length * 100)
+            })
+            if (added) saved += 1
+            else skipped += 1
+          } catch (cause) {
+            errors.push(`${file.name}: ${cause instanceof Error ? cause.message : 'Upload failed'}`)
+          }
+        }
+        setUploadProgress((index + 1) / files.length * 100)
+      }
+      const summary = `${saved} uploaded, ${skipped} already in library${selected.length > files.length ? `, ${selected.length - files.length} non-PDF files ignored` : ''}.`
+      setUploadMessage(summary)
+      if (errors.length) setUploadError(errors.join('\n'))
+      if (saved + skipped > 0) {
+        await startUploadedScan()
+        setUploadMessage(summary)
+      }
+    } catch (cause) {
+      setUploadError(`${errors.join('\n')}${errors.length ? '\n' : ''}${cause instanceof Error ? cause.message : 'Could not start scan.'} Uploaded files remain in the library; use Scan library to retry.`)
+    } finally {
+      setUploading(false)
+    }
+  }
+
   const scanActive = job?.status === 'QUEUED' || job?.status === 'RUNNING'
-  const scanButtonDisabled = startingScan || scanActive || (jobId !== null && job === null)
+  const scanButtonDisabled = uploading || startingScan || scanActive || (jobId !== null && job === null)
 
   return (
     <main className="app-shell">
@@ -192,7 +301,7 @@ function App() {
                 <button type="submit" disabled={loading || !query.trim()}>{loading ? 'Searching...' : 'Search library'}</button>
               </div>
             </form>
-            <p className="hint">Your books are indexed from <code>data/books/</code>.</p>
+            <p className="hint">Your books are indexed from <code>data/</code>.</p>
           </section>
           {error && <p className="error-message" role="alert">{error}</p>}
           {response ? (
@@ -220,13 +329,22 @@ function App() {
             <div>
               <p className="eyebrow">LOCAL COLLECTION</p>
               <h1>Your library</h1>
-              <p className="lede">PDFs in <code>data/books/</code>, including subfolders.</p>
+              <p className="lede">Add PDF files or a folder to your library, or scan PDFs already in <code>data/</code>.</p>
             </div>
-            <button className="scan-button" type="button" onClick={startScan} disabled={scanButtonDisabled}>
-              {startingScan ? 'Starting...' : scanActive ? 'Scanning...' : 'Scan library'}
-            </button>
+            <div className="library-actions">
+              <input ref={filesInput} type="file" accept=".pdf,application/pdf" multiple hidden onChange={addBooks} />
+              <input ref={(element) => { folderInput.current = element; element?.setAttribute('webkitdirectory', '') }} type="file" multiple hidden onChange={addBooks} />
+              <button className="scan-button" type="button" onClick={() => filesInput.current?.click()} disabled={uploading}>Add PDFs</button>
+              <button className="scan-button" type="button" onClick={() => folderInput.current?.click()} disabled={uploading}>Add folder</button>
+              <button className="scan-button" type="button" onClick={startScan} disabled={scanButtonDisabled}>
+                {startingScan ? 'Starting...' : scanActive ? 'Scanning...' : 'Scan library'}
+              </button>
+            </div>
           </div>
 
+          {uploading && <div className="upload-progress" role="status">Preparing library: {Math.round(uploadProgress)}%<progress max={100} value={uploadProgress} /></div>}
+          {uploadMessage && <p className="hint" role="status">{uploadMessage}</p>}
+          {uploadError && <p className="error-message" role="alert">{uploadError}</p>}
           {libraryError && <p className="error-message" role="alert">{libraryError}</p>}
           {job && (
             <section className="job-progress" aria-live="polite">
@@ -263,7 +381,7 @@ function App() {
                 </tbody>
               </table>
             </div>
-          ) : <p className="no-results">No books indexed yet. Add PDFs to <code>data/books/</code> and scan the library.</p>}
+          ) : <p className="no-results">No books indexed yet. Add PDF files or scan the library.</p>}
         </section>
       )}
     </main>

@@ -9,6 +9,12 @@ from custom_rag.ingestion.service.ingestion_job_service import (
     IngestionBusyError,
     IngestionJobService,
 )
+from custom_rag.ingestion.service.upload_service import (
+    InvalidUploadError,
+    UploadBusyError,
+    UploadTooLargeError,
+    save_pdf,
+)
 
 __all__ = [
     "BookIngestionService",
@@ -17,10 +23,14 @@ __all__ = [
     "IngestionBusyError",
     "IngestionJobService",
     "IngestionServiceDep",
+    "InvalidUploadError",
     "Passage",
     "ScanReport",
+    "UploadBusyError",
+    "UploadTooLargeError",
     "get_ingestion_service",
     "list_books",
+    "save_pdf",
 ]
 
 

@@ -438,6 +438,69 @@ def test_worker_recovers_after_interruption(
     not os.environ.get("CUSTOM_RAG_TEST_POSTGRES_URL"),
     reason="Set CUSTOM_RAG_TEST_POSTGRES_URL to a PostgreSQL database with pgvector",
 )
+def test_upload_during_scan_is_indexed_by_a_followup_scan(
+    api_client: httpx.Client,
+    test_environment: dict[str, str],
+    tmp_path: Path,
+    ollama_server: OllamaStubServer,
+    synthetic_book: Path,
+) -> None:
+    document = pymupdf.open()
+    try:
+        document.new_page().insert_text((72, 72), "Ocean currents in the second book.")
+        document.save(synthetic_book.parent / "zzz-book.pdf")
+    finally:
+        document.close()
+    document = pymupdf.open()
+    try:
+        document.new_page().insert_text((72, 72), "Volcanoes in the uploaded book.")
+        uploaded_pdf = document.tobytes()
+    finally:
+        document.close()
+
+    ollama_server.block_embeddings.set()
+    with queue_processes(test_environment, tmp_path):
+        response = api_client.post("/api/ingestion/jobs")
+        assert response.status_code == 202, response.text
+        job_id = response.json()["id"]
+        assert ollama_server.embedding_started.wait(timeout=20)
+
+        upload = {"file": ("synthetic-book.pdf", uploaded_pdf, "application/pdf")}
+        response = api_client.post("/api/ingestion/uploads", files=upload)
+        assert response.status_code == 200, response.text
+        assert response.json() == {"saved": True}
+        response = api_client.post("/api/ingestion/uploads", files=upload)
+        assert response.json() == {"saved": False}
+        response = api_client.post("/api/ingestion/uploads/scan")
+        assert response.status_code == 409
+        assert response.json()["detail"]["activeJobId"] == job_id
+
+        ollama_server.release_embeddings.set()
+        first_job = wait_for_job(api_client, job_id)
+        assert (first_job["totalFiles"], first_job["indexedFiles"]) == (2, 2)
+
+        response = api_client.post("/api/ingestion/uploads/scan")
+        assert response.status_code == 202, response.text
+        followup = wait_for_job(api_client, response.json()["id"])
+        assert (followup["totalFiles"], followup["indexedFiles"], followup["skippedFiles"]) == (
+            3,
+            1,
+            2,
+        )
+
+    response = api_client.get("/api/books")
+    assert response.status_code == 200, response.text
+    assert len(response.json()) == 3
+    assert all(book["status"] == "INDEXED" for book in response.json())
+    response = api_client.post("/api/search", json={"query": "What forms a volcano?"})
+    assert response.status_code == 200, response.text
+    assert response.json()["results"]
+
+
+@pytest.mark.skipif(
+    not os.environ.get("CUSTOM_RAG_TEST_POSTGRES_URL"),
+    reason="Set CUSTOM_RAG_TEST_POSTGRES_URL to a PostgreSQL database with pgvector",
+)
 def test_failed_dispatch_remains_pending_and_active_jobs_are_unique(
     api_client: httpx.Client, isolated_database_url: URL
 ) -> None:

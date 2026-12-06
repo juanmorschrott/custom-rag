@@ -34,7 +34,13 @@ Compose starts both services and shares the book directory with the worker.
 
 By default, the API connects to PostgreSQL at `localhost:5433`, Ollama at `localhost:11434`, and books in `../data/`. Override these with `DATABASE_URL`, `OLLAMA_BASE_URL`, and `BOOKS_DIRECTORY` as needed. The configured models default to `embeddinggemma:latest` and `qwen2.5:3b`. The Compose Ollama service is not published to the host, so the local API cannot connect to it without additional port configuration.
 
-The Compose backend applies Alembic migrations on startup. Its books directory is mounted read-only.
+The Compose backend applies Alembic migrations on startup. Its books directory
+is mounted read-write for uploads; the worker mounts it read-only. The API
+accepts one PDF per `POST /api/ingestion/uploads` request (500 MiB per file,
+501 MiB including multipart overhead), validates it, and stores new content
+under `uploads/`. `POST /api/ingestion/uploads/scan` starts a fresh job or
+returns HTTP 409 with the active job ID, so a client can wait and retry rather
+than mistake an already-running scan for one that includes recent uploads.
 
 ## Checks
 
@@ -59,9 +65,9 @@ Without this variable, these tests are skipped.
 
 The API end-to-end tests start separate backend, dispatcher, and Celery worker
 processes, generate synthetic PDFs, and use a local deterministic Ollama stub.
-They test ingestion, search, source metadata, repeat ingestion, duplicate tasks,
-and recovery after a worker is killed. They do not evaluate real model quality
-or the frontend.
+They test ingestion, uploads during an active scan, search, source metadata,
+repeat ingestion, duplicate tasks, and recovery after a worker is killed. They
+do not evaluate real model quality or the frontend.
 
 ## Ingestion queue and recovery
 

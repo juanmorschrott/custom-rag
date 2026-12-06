@@ -31,8 +31,14 @@ sequenceDiagram
     participant DB as PostgreSQL + pgvector
 
     Note over Reader,DB: PDF ingestion
-    Reader->>UI: Click Scan library
-    UI->>API: POST /api/ingestion/jobs
+    Reader->>UI: Select PDF files or a folder
+    loop For each PDF
+        UI->>API: POST /api/ingestion/uploads
+        API->>PDF: Validate and copy new PDF to data/uploads/
+        API-->>UI: Saved or duplicate
+    end
+    UI->>API: POST /api/ingestion/uploads/scan
+    Note over UI,API: If a scan is active, wait for it and retry
     API->>DB: Save job (QUEUED, awaiting dispatch)
     API-->>UI: 202 Accepted + jobId
     Dispatcher->>DB: Find an undispatched job
@@ -116,7 +122,15 @@ Ollama runs as a Docker Compose service, with model files persisted in the `olla
 
 ### Traditional storage
 
-The original PDFs remain under `data/` on the host and are mounted read-only into the backend and worker containers. They are not copied into PostgreSQL and are excluded from Git.
+PDFs uploaded through the UI are copied to `data/uploads/` on the server host.
+The backend validates PDFs, enforces a 500 MiB per-file limit, and skips content
+already present under `data/` by SHA-256 checksum. Distinct content with the same
+filename is stored separately. Original folder hierarchy and subsequent changes
+are not synchronized. Users can also place PDFs directly under `data/` and
+start a manual scan. The backend mounts `data/` read-write for uploads; the
+worker mounts it read-only. PDFs are not copied into PostgreSQL and are
+excluded from Git. The application has no authentication and should only be
+exposed to trusted users and networks.
 
 Alembic migrations create missing relational tables for the catalog and source text. The initial migration also creates missing indexes and the vector extension, and records the Alembic revision. It leaves existing tables and rows in place but does not validate that an existing schema or vector dimension is compatible. Back up an existing database before migration:
 

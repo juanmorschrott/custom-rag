@@ -10,12 +10,17 @@ Help readers find explanations of software concepts in their own technical PDF b
 
 ### Add books to the searchable library
 
-1. The reader places PDF files under `data/` (nested folders are supported).
-2. The reader starts a library scan from the UI.
+1. The reader selects PDF files or a folder from the UI. PDFs in nested folders are included; other files are ignored. Each PDF must be valid, not require a password to open, and be at most 500 MiB.
+2. The service copies new content into its library, skips identical PDFs, and preserves distinct files even when their names match. Folder hierarchy is not preserved. The UI shows upload progress and starts a scan after the uploads; if another scan is active, it waits and starts a new one.
 3. The application extracts text page by page, uses PDF bookmarks as chapter boundaries when present, splits text into overlapping chunks, and indexes those chunks.
 4. The UI shows scan progress and per-book indexing status.
 5. If the worker is interrupted, the queued task can be delivered again and the
    scan restarts. Already indexed books are skipped during that attempt.
+
+Alternatively, the reader can place PDFs under `data/` and start a scan
+manually. Uploading does not synchronize later changes from the original
+folder. If the page is closed before the upload or follow-up scan starts,
+already uploaded files remain available for a manual scan.
 
 ### Search the books
 
@@ -31,6 +36,7 @@ Help readers find explanations of software concepts in their own technical PDF b
 - The generated answer uses the question's language and cites supporting passages by their result number.
 - The reader can inspect source passages independently of the generated answer.
 - Ingestion and search run locally using the services in Docker Compose; book PDFs remain on the host and are not committed to the repository.
+- A folder selection includes PDFs in its subfolders, subject to browser support; selecting individual PDFs remains available.
 - A scan remains queued when the dispatcher or worker is unavailable. At most
   one asynchronous scan job can be active; a simultaneous synchronous scan
   returns HTTP 409 while another scan is running.

@@ -1,8 +1,10 @@
 from collections.abc import Generator
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
@@ -219,3 +221,113 @@ def test_scan_response_does_not_expose_internal_outcome(
             }
         ],
     }
+
+
+def test_upload_pdf_preserves_existing_files_and_deduplicates_content(
+    client: TestClient, tmp_path: Path
+) -> None:
+    service = Mock(spec=BookIngestionService)
+    service.books_directory = tmp_path
+    app.dependency_overrides[get_ingestion_service] = lambda: service
+    document = pymupdf.open()
+    document.new_page().insert_text((72, 72), "First book")
+    first = document.tobytes()
+    document.close()
+    document = pymupdf.open()
+    document.new_page().insert_text((72, 72), "Second book")
+    second = document.tobytes()
+    document.close()
+
+    def upload(name: str, content: bytes):
+        return client.post(
+            "/api/ingestion/uploads", files={"file": (name, content, "application/pdf")}
+        )
+
+    assert upload("book.pdf", first).json() == {"saved": True}
+    assert upload("another.pdf", first).json() == {"saved": False}
+    assert upload("book.pdf", second).json() == {"saved": True}
+    assert sorted(p.read_bytes() for p in tmp_path.rglob("*.pdf")) == sorted([first, second])
+    assert upload("../outside.pdf", first).status_code == 400
+    assert upload("book.txt", first).status_code == 400
+    assert upload("invalid.pdf", b"not a pdf").status_code == 400
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_upload_detects_existing_manual_pdf_and_rejects_encrypted_pdf(
+    client: TestClient, tmp_path: Path
+) -> None:
+    service = Mock(spec=BookIngestionService)
+    service.books_directory = tmp_path
+    app.dependency_overrides[get_ingestion_service] = lambda: service
+    document = pymupdf.open()
+    try:
+        document.new_page().insert_text((72, 72), "A manually copied book")
+        original = document.tobytes()
+        encrypted = document.tobytes(
+            encryption=pymupdf.PDF_ENCRYPT_AES_256,
+            owner_pw="owner",
+            user_pw="reader",
+        )
+    finally:
+        document.close()
+    (tmp_path / "manual.pdf").write_bytes(original)
+
+    response = client.post(
+        "/api/ingestion/uploads", files={"file": ("duplicate.pdf", original, "application/pdf")}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"saved": False}
+    response = client.post(
+        "/api/ingestion/uploads", files={"file": ("encrypted.pdf", encrypted, "application/pdf")}
+    )
+    assert response.status_code == 400
+    assert list(tmp_path.rglob("*.pdf")) == [tmp_path / "manual.pdf"]
+
+
+def test_upload_rejects_oversized_pdf(client: TestClient, tmp_path: Path, monkeypatch) -> None:
+    service = Mock(spec=BookIngestionService)
+    service.books_directory = tmp_path
+    app.dependency_overrides[get_ingestion_service] = lambda: service
+    monkeypatch.setattr("custom_rag.ingestion.service.upload_service.MAX_PDF_BYTES", 5)
+
+    response = client.post(
+        "/api/ingestion/uploads", files={"file": ("book.pdf", b"123456", "application/pdf")}
+    )
+
+    assert response.status_code == 413
+    assert not list(tmp_path.rglob("*.tmp"))
+    assert not list(tmp_path.rglob("*.pdf"))
+
+
+def test_upload_accepts_pdf_at_size_limit(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Mock(spec=BookIngestionService)
+    service.books_directory = tmp_path
+    app.dependency_overrides[get_ingestion_service] = lambda: service
+    document = pymupdf.open()
+    try:
+        document.new_page()
+        content = document.tobytes()
+    finally:
+        document.close()
+    monkeypatch.setattr("custom_rag.ingestion.service.upload_service.MAX_PDF_BYTES", len(content))
+
+    response = client.post(
+        "/api/ingestion/uploads", files={"file": ("book.pdf", content, "application/pdf")}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"saved": True}
+    response = client.post(
+        "/api/ingestion/uploads", files={"file": ("large.pdf", content + b" ", "application/pdf")}
+    )
+    assert response.status_code == 413
+
+
+def test_upload_scan_does_not_reuse_active_job(client: TestClient) -> None:
+    first = client.post("/api/ingestion/uploads/scan")
+    second = client.post("/api/ingestion/uploads/scan")
+
+    assert first.status_code == 202
+    assert second.status_code == 409
+    assert second.json()["detail"]["activeJobId"] == first.json()["id"]
