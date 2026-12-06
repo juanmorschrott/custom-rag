@@ -4,11 +4,11 @@ Find where software concepts are explained in your technical books, with book, c
 
 #### Library
 
-![Library with PDF upload and indexing status](docs/images/injest.png)
+![Library with PDF upload and indexing status](docs/images/library-v2.png)
 
 #### Search
 
-![Custom RAG search result](docs/images/search.png)
+![Custom RAG search result](docs/images/search-v2.png)
 
 Screenshots use illustrative books and search results.
 
