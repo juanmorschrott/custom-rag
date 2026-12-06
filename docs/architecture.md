@@ -27,7 +27,7 @@ sequenceDiagram
     participant Worker as Celery ingestion worker
     participant PDF as PyMuPDF
     participant Embed as Ollama - EmbeddingGemma
-    participant LLM as Ollama - Qwen2.5 3B
+    participant LLM as Ollama - Phi-4-mini
     participant DB as PostgreSQL + pgvector
 
     Note over Reader,DB: PDF ingestion
@@ -86,7 +86,7 @@ sequenceDiagram
     UI-->>Reader: Display answer, book, chapter, and pages
 ```
 
-The language model does not query PostgreSQL itself. The Python backend performs vector retrieval first and passes the resulting passages to Qwen2.5 3B as context. The backend also returns the retrieved sources independently of the generated answer so the UI can display them for verification.
+The language model does not query PostgreSQL itself. The Python backend performs vector retrieval first and passes the resulting passages to Phi-4-mini as context. The backend also returns the retrieved sources independently of the generated answer so the UI can display them for verification.
 
 ## 3. Backend Organization
 
@@ -118,7 +118,7 @@ Each vector document carries metadata including `bookId`, `bookTitle`, `chapter`
 Ollama runs as a Docker Compose service, with model files persisted in the `ollama-data` volume. The Python backend connects to it over HTTP at `http://ollama:11434`.
 
 - **EmbeddingGemma** converts PDF chunks and search questions into 768-dimensional vectors. It is used for retrieval, not answer generation.
-- **Qwen2.5 3B** receives the question and retrieved passages, then writes a grounded response. It has no direct database access and is instructed to use only the supplied passages.
+- **Phi-4-mini** receives the question and retrieved passages, then writes a grounded response. It has no direct database access and is instructed to use only the supplied passages.
 
 ### Traditional storage
 

@@ -37,7 +37,7 @@ Download the models into the persistent Ollama volume:
 
 ```bash
 docker compose exec ollama ollama pull embeddinggemma:latest
-docker compose exec ollama ollama pull qwen2.5:3b
+docker compose exec ollama ollama pull phi4-mini:latest
 ```
 
 Open [http://localhost:3000](http://localhost:3000), select **Library**, and drag PDF files into the upload area or use **Choose PDF files**. To upload a folder, use **Add folder**; PDFs in subfolders are included and other files are ignored. Each PDF must be valid, not require a password to open, and be no larger than 500 MiB. The UI shows upload progress and starts a scan when the uploads finish. Once indexing completes, search from **Search**.

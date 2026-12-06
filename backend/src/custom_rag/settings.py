@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     )
     books_directory: Path = Field(default=Path("../data"), validation_alias="BOOKS_DIRECTORY")
     ollama_base_url: str = "http://localhost:11434"
-    ollama_chat_model: str = "qwen2.5:3b"
+    ollama_chat_model: str = "phi4-mini:latest"
     ollama_embedding_model: str = "embeddinggemma:latest"
     embedding_dimensions: int = Field(default=768, gt=0)
     chunk_size: int = Field(default=4000, gt=0, validation_alias="INGESTION_CHUNK_SIZE")
