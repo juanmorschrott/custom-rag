@@ -10,7 +10,7 @@ Help readers find explanations of software concepts in their own technical PDF b
 
 ### Add books to the searchable library
 
-1. The reader places PDF files under `data/books/` (nested folders are supported).
+1. The reader places PDF files under `data/` (nested folders are supported).
 2. The reader starts a library scan from the UI.
 3. The application extracts text page by page, uses PDF bookmarks as chapter boundaries when present, splits text into overlapping chunks, and indexes those chunks.
 4. The UI shows scan progress and per-book indexing status.

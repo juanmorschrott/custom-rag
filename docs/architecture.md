@@ -6,7 +6,7 @@ Custom RAG is a local-first application for finding software concepts in technic
 
 The current objectives are to:
 
-- Ingest PDFs from `data/books/`, extracting text page by page and using PDF bookmarks as chapter boundaries when available.
+- Ingest PDFs from `data/`, extracting text page by page and using PDF bookmarks as chapter boundaries when available.
 - Split extracted text into overlapping chunks while retaining source metadata.
 - Retrieve relevant passages by meaning rather than requiring exact keyword matches.
 - Generate an answer grounded in retrieved passages and return the source passages separately for verification.
@@ -40,7 +40,7 @@ sequenceDiagram
     Dispatcher->>DB: Record successful dispatch
     Worker->>Queue: Receive task
     par Background worker
-        Worker->>Worker: Discover PDFs under data/books/
+        Worker->>Worker: Discover PDFs under data/
         Worker->>DB: Set job RUNNING and total file count
         loop For each PDF, sequentially
             Worker->>DB: Update current filename
@@ -116,7 +116,7 @@ Ollama runs as a Docker Compose service, with model files persisted in the `olla
 
 ### Traditional storage
 
-The original PDFs remain under `data/books/` on the host and are mounted read-only into the backend and worker containers. They are not copied into PostgreSQL and are excluded from Git.
+The original PDFs remain under `data/` on the host and are mounted read-only into the backend and worker containers. They are not copied into PostgreSQL and are excluded from Git.
 
 Alembic migrations create missing relational tables for the catalog and source text. The initial migration also creates missing indexes and the vector extension, and records the Alembic revision. It leaves existing tables and rows in place but does not validate that an existing schema or vector dimension is compatible. Back up an existing database before migration:
 

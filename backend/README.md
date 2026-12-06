@@ -32,7 +32,7 @@ Both use the same `DATABASE_URL` as the API. The worker also needs the same
 `BOOKS_DIRECTORY`, Ollama configuration, and embedding dimensions. Docker
 Compose starts both services and shares the book directory with the worker.
 
-By default, the API connects to PostgreSQL at `localhost:5433`, Ollama at `localhost:11434`, and books in `../data/books/`. Override these with `DATABASE_URL`, `OLLAMA_BASE_URL`, and `BOOKS_DIRECTORY` as needed. The configured models default to `embeddinggemma:latest` and `qwen2.5:3b`. The Compose Ollama service is not published to the host, so the local API cannot connect to it without additional port configuration.
+By default, the API connects to PostgreSQL at `localhost:5433`, Ollama at `localhost:11434`, and books in `../data/`. Override these with `DATABASE_URL`, `OLLAMA_BASE_URL`, and `BOOKS_DIRECTORY` as needed. The configured models default to `embeddinggemma:latest` and `qwen2.5:3b`. The Compose Ollama service is not published to the host, so the local API cannot connect to it without additional port configuration.
 
 The Compose backend applies Alembic migrations on startup. Its books directory is mounted read-only.
 

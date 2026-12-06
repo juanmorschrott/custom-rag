@@ -1,6 +1,8 @@
 # Local books and generated data
-data/books/*
-!data/books/.gitkeep
+/data/*
+!/data/books/
+/data/books/*
+!/data/books/.gitkeep
 
 # Python
 backend/.venv/

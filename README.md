@@ -38,7 +38,7 @@ docker compose exec ollama ollama pull embeddinggemma:latest
 docker compose exec ollama ollama pull qwen2.5:3b
 ```
 
-Copy PDFs to `data/books/` (subfolders are supported), open [http://localhost:3000](http://localhost:3000), select **Library**, and click **Scan library**. Progress and per-book status appear in the UI. You can then search from **Search**.
+Copy PDF files to `data/` (subfolders, including the previous `data/books/`, are supported), open [http://localhost:3000](http://localhost:3000), select **Library**, and click **Scan library**. Only files with a `.pdf` extension are considered. Progress and per-book status appear in the UI. You can then search from **Search**.
 
 The PDFs stay local and are excluded from Git. Scanned/image-only PDFs need OCR. CPU inference works but may be slow.
 
