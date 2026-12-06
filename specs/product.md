@@ -36,7 +36,7 @@ already uploaded files remain available for a manual scan.
 - The generated answer uses the question's language and cites supporting passages by their result number.
 - The reader can inspect source passages independently of the generated answer.
 - Ingestion and search run locally using the services in Docker Compose; book PDFs remain on the host and are not committed to the repository.
-- A folder selection includes PDFs in its subfolders, subject to browser support; selecting individual PDFs remains available.
+- The upload area accepts dragged or selected PDF files. A separate folder selection includes PDFs in its subfolders, subject to browser support; selecting individual PDFs remains available.
 - A scan remains queued when the dispatcher or worker is unavailable. At most
   one asynchronous scan job can be active; a simultaneous synchronous scan
   returns HTTP 409 while another scan is running.

@@ -2,13 +2,15 @@
 
 Find where software concepts are explained in your technical books, with book, chapter, and page references.
 
-#### Injest Books
+#### Library
 
-![Custom RAG ingestion](docs/images/injest.png)
+![Library with PDF upload and indexing status](docs/images/injest.png)
 
 #### Search
 
 ![Custom RAG search result](docs/images/search.png)
+
+Screenshots use illustrative books and search results.
 
 ## Architecture Documentation
 

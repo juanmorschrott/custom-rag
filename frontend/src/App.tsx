@@ -336,8 +336,14 @@ function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
-        <span className="brand-mark">CR</span>
-        <div><p className="eyebrow">PERSONAL KNOWLEDGE BASE</p><strong>Custom RAG</strong></div>
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 6.5c-2-2-5-2.6-8-1.6v13c3-1 6-.4 8 1.6m0-13c2-2 5-2.6 8-1.6v13c-3-1-6-.4-8 1.6m0-13v13" />
+            </svg>
+          </span>
+          <div><strong>Custom RAG</strong><span>Your reading companion</span></div>
+        </div>
         <nav className="view-nav" aria-label="Main navigation">
           <button type="button" className={activeView === 'search' ? 'active' : ''} aria-current={activeView === 'search' ? 'page' : undefined} onClick={() => setActiveView('search')}>Search</button>
           <button type="button" className={activeView === 'library' ? 'active' : ''} aria-current={activeView === 'library' ? 'page' : undefined} onClick={() => setActiveView('library')}>Library</button>
@@ -347,19 +353,23 @@ function App() {
       {activeView === 'search' ? (
         <>
           <section className="intro">
-            <p className="eyebrow">BOOK NAVIGATOR</p>
+            <p className="eyebrow">YOUR KNOWLEDGE, WITH CONTEXT</p>
             <h1>Find where a concept lives</h1>
             <p className="lede">Search your engineering library and get the book, chapter and page behind every result.</p>
+            <div className="intro-detail" aria-hidden="true"><span /><span /><span /></div>
           </section>
           <section className="search-panel" aria-label="Book search">
             <form onSubmit={search}>
               <label htmlFor="concept">What are you trying to understand?</label>
               <div className="search-row">
-                <input id="concept" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. optimistic locking" />
+                <div className="search-input">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+                  <input id="concept" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. optimistic locking" />
+                </div>
                 <button type="submit" disabled={loading || !query.trim()}>{loading ? 'Searching...' : 'Search library'}</button>
               </div>
             </form>
-            <p className="hint">Your books are indexed from <code>data/</code>.</p>
+            <p className="hint">Answers grounded in your books, with sources you can explore.</p>
           </section>
           {error && <p className="error-message" role="alert">{error}</p>}
           {response ? (
@@ -367,17 +377,18 @@ function App() {
               <p className="eyebrow">ANSWER</p>
               <p className="answer-text">{response.answer}</p>
               <div className="source-heading"><h2>Sources</h2><span>{response.results.length} passages</span></div>
-              {response.results.length ? response.results.map((source, index) => (
+              {response.results.length ? <div className="source-list">{response.results.map((source, index) => (
                 <article className="source-result" key={`${source.bookTitle}-${source.pageStart}-${index}`}>
                   <div className="source-meta">
                     <b className="source-number">[{index + 1}]</b>
-                    <strong>{source.bookTitle}</strong>
-                    <span>{source.chapter}</span>
-                    <span>{source.pageStart === source.pageEnd ? `p. ${source.pageStart}` : `pp. ${source.pageStart}-${source.pageEnd}`}</span>
+                    <div className="source-details">
+                      <strong>{source.bookTitle}</strong>
+                      <div><span>{source.chapter}</span><span>{source.pageStart === source.pageEnd ? `p. ${source.pageStart}` : `pp. ${source.pageStart}-${source.pageEnd}`}</span></div>
+                    </div>
                   </div>
                   <p>{source.excerpt}</p>
                 </article>
-              )) : <p className="no-results">No matching passages were found in the indexed books.</p>}
+              ))}</div> : <p className="no-results">No matching passages were found in the indexed books.</p>}
             </section>
           ) : loading ? <p className="loading-state" role="status">Searching your indexed books...</p> : null}
         </>
@@ -391,8 +402,8 @@ function App() {
             </div>
             <div className="library-actions">
               <input ref={(element) => { folderInput.current = element; element?.setAttribute('webkitdirectory', '') }} type="file" multiple hidden onChange={addBooks} />
-              <button className="scan-button" type="button" onClick={() => folderInput.current?.click()} disabled={uploading}>Add folder</button>
-              <button className="scan-button" type="button" onClick={startScan} disabled={scanButtonDisabled}>
+              <button className="scan-button secondary" type="button" onClick={() => folderInput.current?.click()} disabled={uploading}>Add folder</button>
+              <button className="scan-button secondary" type="button" onClick={startScan} disabled={scanButtonDisabled}>
                 {startingScan ? 'Starting...' : scanActive ? 'Scanning...' : 'Scan library'}
               </button>
             </div>
@@ -406,13 +417,16 @@ function App() {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
+            <span className="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V4m-4 4 4-4 4 4" /><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /></svg>
+            </span>
             <p>Drag and drop PDF files here</p>
-            <span>or</span>
+            <span>PDF files up to 500 MiB each</span>
             <input ref={filesInput} type="file" accept=".pdf,application/pdf" multiple hidden onChange={addBooks} />
             <button type="button" className="upload-choose" onClick={() => filesInput.current?.click()} disabled={uploading}>Choose PDF files</button>
           </section>
 
-          {uploading && <div className="upload-progress" role="status">Preparing library: {Math.round(uploadProgress)}%<progress max={100} value={uploadProgress} /></div>}
+          {uploading && <div className="upload-progress" role="status">Preparing library: {Math.round(uploadProgress)}%<progress aria-label="Upload progress" max={100} value={uploadProgress} /></div>}
           {uploadMessage && <p className="hint" role="status">{uploadMessage}</p>}
           {uploadError && <p className="error-message" role="alert">{uploadError}</p>}
           {libraryError && <p className="error-message" role="alert">{libraryError}</p>}
@@ -422,7 +436,7 @@ function App() {
                 <strong className={`status-label status-${job.status.toLowerCase().replaceAll('_', '-')}`}>{statusLabel(job.status)}</strong>
                 <span>{job.processedFiles} / {job.totalFiles} files</span>
               </div>
-              <progress max={Math.max(job.totalFiles, 1)} value={job.processedFiles} />
+              <progress aria-label="Scan progress" max={Math.max(job.totalFiles, 1)} value={job.processedFiles} />
               <div className="job-counts">
                 <span>{job.indexedFiles} indexed</span><span>{job.skippedFiles} skipped</span><span>{job.failedFiles} failed</span>
               </div>

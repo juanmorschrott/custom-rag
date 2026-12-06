@@ -40,6 +40,7 @@ backend/
 │   │   │   ├── index_service.py
 │   │   │   ├── book_ingestion_service.py
 │   │   │   ├── ingestion_job_service.py
+│   │   │   ├── upload_service.py
 │   │   │   ├── pdf.py
 │   │   │   └── chunking.py
 │   │   ├── models.py
@@ -78,13 +79,15 @@ Keep business logic and orchestration in a module's service layer. When a module
 has multiple services or helper files, group them in a `service/` package. Its
 `__init__.py` exposes the module's public services and contracts; other modules
 must not import implementation files directly. Ingestion separates index
-operations, book processing, and job orchestration into individual services.
+operations, book processing, job orchestration, and PDF uploads into separate
+services. The API validates and saves uploads; the Celery worker handles
+subsequent indexing, not the browser-to-server transfer.
 
 ## Module responsibilities and data ownership
 
 | Module | Responsibility | Owned data |
 |---|---|---|
-| `ingestion` | Process PDFs, track scan jobs, manage the catalog and index, and retrieve passages. | Ingestion jobs, books, chapters, chunks, and vectors. |
+| `ingestion` | Accept and process PDFs, track scan jobs, manage the catalog and index, and retrieve passages. | Uploaded PDFs, ingestion jobs, books, chapters, chunks, and vectors. |
 | `search` | Embed a question, request relevant passages, and generate a grounded answer. | No database tables currently. |
 
 `ingestion` owns replacing a book's chapters, chunks, and vectors in one
