@@ -41,6 +41,14 @@
 .library-heading h1 { margin: 0 0 12px; font-size: 44px; line-height: 1.05; }
 .library-heading .lede { margin: 0; font-size: 15px; }
 .library-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.upload-dropzone { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 24px; padding: 28px; border: 2px dashed #cbd8e8; background: var(--surface); color: var(--muted); text-align: center; }
+.upload-dropzone p { margin: 0; color: var(--ink); font-weight: 600; }
+.upload-dropzone span { font-size: 13px; }
+.upload-dropzone.is-dragging { border-color: var(--blue); background: #edf4ff; }
+.upload-dropzone.is-disabled { opacity: .62; }
+.upload-choose { border: 0; padding: 4px; background: transparent; color: var(--blue-dark); font: 700 13px var(--mono); cursor: pointer; }
+.upload-choose:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.upload-choose:disabled { cursor: wait; }
 .upload-progress { color: var(--muted); font: 13px var(--mono); }
 .upload-progress progress { display: block; width: 100%; margin-top: 8px; accent-color: var(--blue); }
 .scan-button { flex: 0 0 auto; min-height: 46px; border: 0; padding: 0 20px; background: var(--blue); color: #fff; font: 700 13px var(--mono); cursor: pointer; box-shadow: 0 3px 7px rgba(37, 99, 235, .2); }

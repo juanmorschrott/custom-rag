@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent, DragEvent, FormEvent } from 'react'
 import './App.css'
 
 type SearchResult = {
@@ -99,8 +99,23 @@ function App() {
   const [uploadProgress, setUploadProgress] = useState(0)
   const [uploadMessage, setUploadMessage] = useState('')
   const [uploadError, setUploadError] = useState('')
+  const [draggingFiles, setDraggingFiles] = useState(false)
+  const dragDepth = useRef(0)
   const filesInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (activeView !== 'library') return
+    function preventFileNavigation(event: globalThis.DragEvent) {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+    }
+    window.addEventListener('dragover', preventFileNavigation)
+    window.addEventListener('drop', preventFileNavigation)
+    return () => {
+      window.removeEventListener('dragover', preventFileNavigation)
+      window.removeEventListener('drop', preventFileNavigation)
+    }
+  }, [activeView])
 
   useEffect(() => {
     let cancelled = false
@@ -224,12 +239,11 @@ function App() {
     }
   }
 
-  async function addBooks(event: ChangeEvent<HTMLInputElement>) {
-    const selected = Array.from(event.target.files ?? [])
-    event.target.value = ''
+  async function uploadBooks(selected: File[]) {
     if (!selected.length) return
     const files = selected.filter((file) => file.name.toLowerCase().endsWith('.pdf'))
     setUploadError('')
+    setUploadMessage('')
     if (!files.length) {
       setUploadError('No PDF files found in the selection.')
       return
@@ -237,7 +251,6 @@ function App() {
     setUploading(true)
     setUploadProgress(0)
     setLibraryError('')
-    setUploadMessage('')
     let saved = 0
     let skipped = 0
     const errors: string[] = []
@@ -270,6 +283,51 @@ function App() {
     } finally {
       setUploading(false)
     }
+  }
+
+  function addBooks(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    void uploadBooks(selected)
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    dragDepth.current += 1
+    if (!uploading) setDraggingFiles(true)
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = uploading ? 'none' : 'copy'
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDraggingFiles(false)
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault()
+    dragDepth.current = 0
+    setDraggingFiles(false)
+    if (uploading) return
+    if (Array.from(event.dataTransfer.items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+      setUploadMessage('')
+      setUploadError('Use Add folder to upload a folder and its PDFs.')
+      return
+    }
+    const files = Array.from(event.dataTransfer.files)
+    if (!files.length && event.dataTransfer.types.includes('Files')) {
+      setUploadMessage('')
+      setUploadError('No files found. Use Add folder to upload a folder and its PDFs.')
+      return
+    }
+    void uploadBooks(files)
   }
 
   const scanActive = job?.status === 'QUEUED' || job?.status === 'RUNNING'
@@ -332,15 +390,27 @@ function App() {
               <p className="lede">Add PDF files or a folder to your library, or scan PDFs already in <code>data/</code>.</p>
             </div>
             <div className="library-actions">
-              <input ref={filesInput} type="file" accept=".pdf,application/pdf" multiple hidden onChange={addBooks} />
               <input ref={(element) => { folderInput.current = element; element?.setAttribute('webkitdirectory', '') }} type="file" multiple hidden onChange={addBooks} />
-              <button className="scan-button" type="button" onClick={() => filesInput.current?.click()} disabled={uploading}>Add PDFs</button>
               <button className="scan-button" type="button" onClick={() => folderInput.current?.click()} disabled={uploading}>Add folder</button>
               <button className="scan-button" type="button" onClick={startScan} disabled={scanButtonDisabled}>
                 {startingScan ? 'Starting...' : scanActive ? 'Scanning...' : 'Scan library'}
               </button>
             </div>
           </div>
+
+          <section
+            className={`upload-dropzone${draggingFiles ? ' is-dragging' : ''}${uploading ? ' is-disabled' : ''}`}
+            aria-label="Add PDF files"
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
+            <p>Drag and drop PDF files here</p>
+            <span>or</span>
+            <input ref={filesInput} type="file" accept=".pdf,application/pdf" multiple hidden onChange={addBooks} />
+            <button type="button" className="upload-choose" onClick={() => filesInput.current?.click()} disabled={uploading}>Choose PDF files</button>
+          </section>
 
           {uploading && <div className="upload-progress" role="status">Preparing library: {Math.round(uploadProgress)}%<progress max={100} value={uploadProgress} /></div>}
           {uploadMessage && <p className="hint" role="status">{uploadMessage}</p>}

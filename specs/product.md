@@ -10,7 +10,7 @@ Help readers find explanations of software concepts in their own technical PDF b
 
 ### Add books to the searchable library
 
-1. The reader selects PDF files or a folder from the UI. PDFs in nested folders are included; other files are ignored. Each PDF must be valid, not require a password to open, and be at most 500 MiB.
+1. The reader drags PDF files into the upload area, selects individual PDFs, or selects a folder from the UI. PDFs in nested folders are included when selecting a folder; other files are ignored. Each PDF must be valid, not require a password to open, and be at most 500 MiB.
 2. The service copies new content into its library, skips identical PDFs, and preserves distinct files even when their names match. Folder hierarchy is not preserved. The UI shows upload progress and starts a scan after the uploads; if another scan is active, it waits and starts a new one.
 3. The application extracts text page by page, uses PDF bookmarks as chapter boundaries when present, splits text into overlapping chunks, and indexes those chunks.
 4. The UI shows scan progress and per-book indexing status.
