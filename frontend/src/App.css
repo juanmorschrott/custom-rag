@@ -39,6 +39,9 @@
 .error-message { margin: 20px 0 0; padding: 14px 16px; border: 1px solid #efd1c9; border-radius: 12px; background: #fff4f0; color: #8d3c30; white-space: pre-line; }
 .loading-state { margin: 28px 0; color: var(--muted); }
 .results { margin-top: 50px; }
+.answer-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin-bottom: 14px; }
+.answer-heading .eyebrow { margin: 0; }
+.answer-time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .answer-text { max-width: 900px; margin: 0; color: #344c42; font-size: 17px; line-height: 1.85; white-space: pre-line; }
 .source-heading { display: flex; align-items: baseline; gap: 14px; margin: 44px 0 18px; }
 .source-heading h2, .library-list-heading h2 { margin: 0; color: var(--ink); font: 400 28px var(--serif); }

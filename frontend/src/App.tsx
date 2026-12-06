@@ -87,6 +87,7 @@ function App() {
   const [activeView, setActiveView] = useState<'search' | 'library'>('search')
   const [query, setQuery] = useState('')
   const [response, setResponse] = useState<SearchResponse | null>(null)
+  const [responseTime, setResponseTime] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [books, setBooks] = useState<CatalogBook[]>([])
@@ -179,6 +180,8 @@ function App() {
     setLoading(true)
     setError('')
     setResponse(null)
+    setResponseTime(null)
+    const startedAt = performance.now()
     try {
       const result = await fetch('/api/search', {
         method: 'POST',
@@ -186,7 +189,9 @@ function App() {
         body: JSON.stringify({ query: normalizedQuery }),
       })
       if (!result.ok) throw new Error(`Search failed (${result.status}). Check that the backend and local models are available.`)
-      setResponse(await result.json() as SearchResponse)
+      const body = await result.json() as SearchResponse
+      setResponseTime((performance.now() - startedAt) / 1000)
+      setResponse(body)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Search failed. Please try again.')
     } finally {
@@ -374,7 +379,10 @@ function App() {
           {error && <p className="error-message" role="alert">{error}</p>}
           {response ? (
             <section className="results" aria-live="polite">
-              <p className="eyebrow">ANSWER</p>
+              <div className="answer-heading">
+                <p className="eyebrow">ANSWER</p>
+                {responseTime !== null && <span className="answer-time">Response time: {responseTime.toFixed(1)} s</span>}
+              </div>
               <p className="answer-text">{response.answer}</p>
               <div className="source-heading"><h2>Sources</h2><span>{response.results.length} passages</span></div>
               {response.results.length ? <div className="source-list">{response.results.map((source, index) => (

@@ -26,7 +26,7 @@ already uploaded files remain available for a manual scan.
 
 1. The reader submits a question in the UI.
 2. The API retrieves relevant passages from the indexed books and asks the language model to answer using those passages only.
-3. The UI displays the answer and the retrieved passages with their book, chapter, and page references.
+3. The UI displays the answer, the total response time measured in the browser, and the retrieved passages with their book, chapter, and page references.
 4. If there are no relevant passages, the application reports that it could not find relevant passages rather than generating an answer from unsupported context.
 
 ## Acceptance criteria
