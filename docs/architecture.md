@@ -109,9 +109,9 @@ See the [backend guide](../backend/README.md) for recovery limitations and setup
 
 ### Vector database
 
-PostgreSQL with the `pgvector` extension serves two roles: relational catalog storage and vector similarity search. The Python backend writes and queries the `vector_store` table, including the chunk text, embedding vector, and JSON metadata. The configured embedding dimension is 768 and similarity uses cosine distance.
+PostgreSQL with the `pgvector` extension serves both relational catalog storage and vector similarity search. Embeddings are stored directly on the `book_chunks` table (768 dimensions, indexed with HNSW using cosine distance) and joined with `books` and `chapters` during retrieval.
 
-Each vector document carries metadata including `bookId`, `bookTitle`, `chapter`, `pageStart`, and `pageEnd`. During search, the question is embedded with the same EmbeddingGemma model used during ingestion; pgvector returns up to five similar passages subject to a similarity threshold.
+During search, the question is embedded with the same EmbeddingGemma model used during ingestion; pgvector returns up to five similar passages subject to a similarity threshold, along with their book title, chapter title, and page range.
 
 ### LLM providers
 
@@ -133,11 +133,11 @@ worker mounts it read-only. PDFs are not copied into PostgreSQL and are
 excluded from Git. The application has no authentication and should only be
 exposed to trusted users and networks.
 
-Alembic migrations create missing relational tables for the catalog and source text. The initial migration also creates missing indexes and the vector extension, and records the Alembic revision. It leaves existing tables and rows in place but does not validate that an existing schema or vector dimension is compatible. Back up an existing database before migration:
+Alembic migrations manage the PostgreSQL schema (`vector` extension, tables, indexes, and PGMQ setup):
 
 - `books`: title, optional author, source filename, SHA-256 checksum, indexing status, and creation time. The current ingestion flow derives the title from the filename; it does not yet extract the author.
 - `chapters`: chapter number and title, page range, and a foreign key to the book.
-- `book_chunks`: chunk text, ordinal, source page range, and foreign keys to the book and chapter.
+- `book_chunks`: chunk text, ordinal, source page range, embedding vector, and foreign keys to the book and chapter.
 - `ingestion_jobs`: UUID, job status, file counters, current filename, latest error, and lifecycle timestamps. The UI polls this record to show scan progress and resumes polling it after a page reload.
 
-The chunker uses a configurable maximum of 4,000 characters with 400 characters of overlap by default. PostgreSQL data and Ollama models persist in the `postgres-data` and `ollama-data` Docker volumes respectively.
+The chunker splits text across pages within each detected chapter while preserving paragraph breaks and code indentation, using a configurable maximum of 1,600 characters with 200 characters of overlap by default. PostgreSQL data and Ollama models persist in the `postgres-data` and `ollama-data` Docker volumes respectively.

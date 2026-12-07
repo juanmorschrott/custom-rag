@@ -20,7 +20,6 @@ Screenshots use illustrative books and search results.
 
 - [Agent instructions](AGENTS.md)
 - [Current product specification](specs/product.md)
-- [Python migration acceptance criteria](specs/python-migration.md)
 - [RAG evaluation guide and cases](specs/rag-evaluation.md)
 
 ## Quick Start

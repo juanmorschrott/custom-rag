@@ -19,7 +19,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, create_engine, select
 
-from custom_rag.ingestion.models import Book, BookChunk, IngestionJob, JobStatus, VectorStore
+from custom_rag.ingestion.models import Book, BookChunk, IngestionJob, JobStatus
 from custom_rag.ingestion.service import IngestionJobService
 
 DIMENSIONS = 768
@@ -373,7 +373,7 @@ def test_ingestion_job_and_search_with_real_postgres(
     engine = create_engine(isolated_database_url)
     try:
         with Session(engine) as session:
-            for model, expected in ((Book, 1), (BookChunk, 2), (VectorStore, 2)):
+            for model, expected in ((Book, 1), (BookChunk, 2)):
                 assert session.exec(select(func.count()).select_from(model)).one() == expected
     finally:
         engine.dispose()
@@ -428,7 +428,7 @@ def test_worker_recovers_after_interruption(
     engine = create_engine(isolated_database_url)
     try:
         with Session(engine) as session:
-            for model, expected in ((Book, 2), (BookChunk, 3), (VectorStore, 3)):
+            for model, expected in ((Book, 2), (BookChunk, 3)):
                 assert session.exec(select(func.count()).select_from(model)).one() == expected
     finally:
         engine.dispose()
@@ -515,7 +515,7 @@ def test_failed_dispatch_remains_pending_and_active_jobs_are_unique(
 
         with Session(engine) as session:
             with pytest.raises(RuntimeError, match="Broker unavailable"):
-                IngestionJobService.dispatch_next(session, fail_to_publish)
+                IngestionJobService(engine).dispatch_next(session, fail_to_publish)
             session.rollback()
 
             job = session.get(IngestionJob, job_id)
@@ -539,7 +539,7 @@ def test_migration_refuses_to_change_active_jobs(
 ) -> None:
     command = [sys.executable, "-m", "alembic", "upgrade"]
     subprocess.run(
-        [*command, "0001_python_backend_baseline"],
+        [*command, "0001_initial_schema"],
         cwd=BACKEND_DIR,
         env=test_environment,
         check=True,

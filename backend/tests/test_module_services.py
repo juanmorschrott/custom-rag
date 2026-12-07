@@ -1,9 +1,11 @@
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from celery.exceptions import Reject
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from custom_rag.ingestion.dto import BookScanResult, ChapterBoundary, Passage, ScanOutcome
@@ -15,6 +17,7 @@ from custom_rag.ingestion.service import (
     pdf,
 )
 from custom_rag.ingestion.service.book_ingestion_service import ALREADY_REGISTERED_MESSAGE
+from custom_rag.ingestion.service.ingestion_job_service import record_job_result
 from custom_rag.ingestion.tasks import run_ingestion
 from custom_rag.search.service import NO_RESULTS_ANSWER, SearchService
 from custom_rag.settings import Settings
@@ -26,7 +29,16 @@ def test_search_uses_ingestion_passages_and_preserves_citations() -> None:
     ollama.embed.return_value = [[0.1, 0.2]]
     ollama.answer.return_value = "Answer [1]"
     ingestion = Mock(spec=BookIngestionService)
-    ingestion.find_passages.return_value = [Passage("Book", "Chapter", 2, 3, "Text", 0.9)]
+    ingestion.find_passages.return_value = [
+        Passage(
+            book_title="Book",
+            chapter="Chapter",
+            page_start=2,
+            page_end=3,
+            excerpt="Text",
+            relevance=0.9,
+        )
+    ]
 
     response = SearchService(ollama, ingestion).search("Question")
 
@@ -86,7 +98,7 @@ def test_ingestion_sends_index_data_to_repository(tmp_path: Path, monkeypatch) -
     monkeypatch.setattr(
         pdf,
         "detect_chapters",
-        lambda path: [ChapterBoundary(1, "Chapter", 1, 1)],
+        lambda path: [ChapterBoundary(chapter_number=1, title="Chapter", page_start=1, page_end=1)],
     )
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.5]]
@@ -102,12 +114,46 @@ def test_ingestion_sends_index_data_to_repository(tmp_path: Path, monkeypatch) -
     indexed_book, chapters, chunks = books.replace_index.call_args.args
     assert indexed_book == book_id
     assert chapters[0].title == "Chapter"
-    assert (chunks[0].text, chunks[0].embedding_text, chunks[0].embedding) == (
-        "Text <|token|> here",
-        "Text here",
-        [0.5],
-    )
+    assert (chunks[0].content, chunks[0].embedding) == ("Text here", [0.5])
     ollama.embed.assert_called_once_with(["Text here"])
+
+
+def test_ingestion_chunks_across_pages_within_chapter_and_preserves_code(
+    tmp_path: Path, monkeypatch
+) -> None:
+    pdf_path = tmp_path / "book.pdf"
+    pdf_path.write_bytes(b"test pdf")
+    monkeypatch.setattr(
+        pdf,
+        "extract_pages",
+        lambda path: [
+            (1, "def allocate():\n    return 1"),
+            (2, "    # continued <|special|>"),
+            (3, "Second chapter starts."),
+        ],
+    )
+    monkeypatch.setattr(
+        pdf,
+        "detect_chapters",
+        lambda path: [
+            ChapterBoundary(chapter_number=1, title="Chapter 1", page_start=1, page_end=2),
+            ChapterBoundary(chapter_number=2, title="Chapter 2", page_start=3, page_end=3),
+        ],
+    )
+    ollama = Mock(spec=OllamaClient)
+    ollama.embed.return_value = [[0.5], [0.6]]
+    books = Mock(spec=IndexService)
+    book_id = uuid4()
+    books.start_indexing.return_value = (book_id, False)
+    service = BookIngestionService(Settings(books_directory=tmp_path), ollama, books)
+
+    report = service.scan_books()
+
+    assert report.ingested == 1
+    _, _, chunks = books.replace_index.call_args.args
+    assert [(chunk.page_start, chunk.page_end) for chunk in chunks] == [(1, 2), (3, 3)]
+    assert chunks[0].content == "def allocate():\n    return 1\n    # continued"
+    assert chunks[1].content == "Second chapter starts."
 
 
 def test_ingestion_skips_already_indexed_book(tmp_path: Path) -> None:
@@ -131,7 +177,7 @@ def test_ingestion_marks_book_failed_on_embedding_error(tmp_path: Path, monkeypa
     monkeypatch.setattr(
         pdf,
         "detect_chapters",
-        lambda path: [ChapterBoundary(1, "Chapter", 1, 1)],
+        lambda path: [ChapterBoundary(chapter_number=1, title="Chapter", page_start=1, page_end=1)],
     )
     books = Mock(spec=IndexService)
     book_id = uuid4()
@@ -157,8 +203,19 @@ def test_background_job_updates_progress_and_closes_ollama(monkeypatch) -> None:
         on_file_started("book.pdf")
         assert job.current_filename == "book.pdf"
         on_file_finished(
-            BookScanResult("book.pdf", BookStatus.INDEXED, 1, 1, "Indexed", ScanOutcome.INDEXED)
+            BookScanResult(
+                filename="book.pdf",
+                status=BookStatus.INDEXED,
+                page_count=1,
+                chunk_count=1,
+                message="Indexed",
+                outcome=ScanOutcome.INDEXED,
+            )
         )
+
+    @contextmanager
+    def fake_edit_job(engine, job_id):
+        yield job
 
     service.scan_books.side_effect = scan_books
     monkeypatch.setattr(
@@ -169,11 +226,10 @@ def test_background_job_updates_progress_and_closes_ollama(monkeypatch) -> None:
         lambda *args: service,
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.ingestion_job_service.IngestionJobRepository.update",
-        lambda engine, job_id, update: update(job),
+        "custom_rag.ingestion.service.ingestion_job_service.edit_job", fake_edit_job
     )
 
-    IngestionJobService.run(job.id)
+    IngestionJobService(Mock(spec=Engine)).run(job.id)
 
     assert job.status == JobStatus.COMPLETED
     assert (job.total_files, job.processed_files, job.indexed_files) == (1, 1, 1)
@@ -187,6 +243,11 @@ def test_background_job_marks_failure_and_closes_ollama(monkeypatch) -> None:
     ollama = Mock(spec=OllamaClient)
     service = Mock(spec=BookIngestionService)
     service.discover_pdf_files.side_effect = RuntimeError("Discovery failed")
+
+    @contextmanager
+    def fake_edit_job(engine, job_id):
+        yield job
+
     monkeypatch.setattr(
         "custom_rag.ingestion.service.ingestion_job_service.OllamaClient", lambda settings: ollama
     )
@@ -195,11 +256,10 @@ def test_background_job_marks_failure_and_closes_ollama(monkeypatch) -> None:
         lambda *args: service,
     )
     monkeypatch.setattr(
-        "custom_rag.ingestion.service.ingestion_job_service.IngestionJobRepository.update",
-        lambda engine, job_id, update: update(job),
+        "custom_rag.ingestion.service.ingestion_job_service.edit_job", fake_edit_job
     )
 
-    IngestionJobService.run(job.id)
+    IngestionJobService(Mock(spec=Engine)).run(job.id)
 
     assert job.status == JobStatus.FAILED
     assert job.last_error == "Discovery failed"
@@ -210,16 +270,21 @@ def test_background_job_marks_failure_and_closes_ollama(monkeypatch) -> None:
 def test_job_counters_use_outcome_not_message() -> None:
     job = IngestionJob()
     skipped = BookScanResult(
-        "book.pdf", BookStatus.INDEXED, 0, 0, "Different message", ScanOutcome.SKIPPED
+        filename="book.pdf",
+        status=BookStatus.INDEXED,
+        page_count=0,
+        chunk_count=0,
+        message="Different message",
+        outcome=ScanOutcome.SKIPPED,
     )
-    IngestionJobService._record_result(job, skipped)
+    record_job_result(job, skipped)
 
     assert job.skipped_files == 1
     assert job.indexed_files == 0
 
 
 def test_task_requeues_when_database_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(job_id) -> bool:
+    def fail(self, job_id) -> bool:
         raise SQLAlchemyError("Database unavailable")
 
     monkeypatch.setattr(IngestionJobService, "execute", fail)

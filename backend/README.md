@@ -93,12 +93,9 @@ package, not as a PostgreSQL extension. This SQL snapshot has no automatic PGMQ
 upgrade path. The migration refuses an existing `pgmq` schema rather than
 overwriting it.
 
-## Existing databases
+## Migrations
 
-Back up existing data before migration. The Alembic baseline creates missing tables, indexes, and the vector extension, and records its revision; it does not drop or rewrite existing tables or rows. It does not validate an existing schema or embedding dimensions. See the [migration acceptance spec](../specs/python-migration.md) for compatibility expectations and verification.
-
-Before upgrading to the Celery migration, stop new scans and let active jobs
-finish. The migration refuses to proceed while a job is `QUEUED` or `RUNNING`.
-If an old in-process job was interrupted, first ensure the old backend has
-stopped, then have an administrator mark that specific job `FAILED` with an
-error and finish time before retrying the migration.
+Back up existing data before running schema upgrades. Before applying the
+`0002_celery_pgmq` migration to an existing database, ensure no ingestion jobs
+remain `QUEUED` or `RUNNING` — the migration refuses to proceed while an active
+job exists.

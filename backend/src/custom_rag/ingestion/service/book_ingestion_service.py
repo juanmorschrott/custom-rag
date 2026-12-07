@@ -1,13 +1,12 @@
 import hashlib
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from uuid import UUID
 
 from custom_rag.ingestion.dto import (
     BookScanResult,
-    IndexChapter,
     IndexChunk,
     PageText,
     Passage,
@@ -81,7 +80,13 @@ class BookIngestionService:
             skipped,
             failed,
         )
-        return ScanReport(len(files), ingested, skipped, failed, results)
+        return ScanReport(
+            discovered=len(files),
+            ingested=ingested,
+            skipped=skipped,
+            failed=failed,
+            books=results,
+        )
 
     def _ingest(self, pdf_path: Path) -> BookScanResult:
         filename = pdf_path.name
@@ -89,65 +94,49 @@ class BookIngestionService:
         page_count = 0
 
         try:
-            checksum = self._checksum(pdf_path)
+            checksum = _checksum(pdf_path)
             book_id, already_indexed = self._books.start_indexing(
                 pdf_path.stem.strip(), filename, checksum
             )
             if already_indexed:
                 return BookScanResult(
-                    filename,
-                    BookStatus.INDEXED,
-                    0,
-                    0,
-                    ALREADY_REGISTERED_MESSAGE,
-                    ScanOutcome.SKIPPED,
+                    filename=filename,
+                    status=BookStatus.INDEXED,
+                    page_count=0,
+                    chunk_count=0,
+                    message=ALREADY_REGISTERED_MESSAGE,
+                    outcome=ScanOutcome.SKIPPED,
                 )
 
             page_texts = pdf.extract_pages(pdf_path)
             page_count = len(page_texts)
+            if not any(content.strip() for _, content in page_texts):
+                return self._mark_no_text(book_id, filename, page_count)
+
+            chapters = pdf.detect_chapters(pdf_path)
             chunks = chunk_pages(
                 [PageText(number, content) for number, content in page_texts],
                 self.settings.chunk_size,
                 self.settings.chunk_overlap,
+                chapters=chapters,
             )
             if not chunks:
-                self._books.mark_failed(book_id)
-                logger.warning(
-                    "No extractable text found in PDF '%s'; OCR may be required", filename
-                )
-                return BookScanResult(
-                    filename, BookStatus.FAILED, page_count, 0, NO_TEXT_MESSAGE, ScanOutcome.FAILED
-                )
+                return self._mark_no_text(book_id, filename, page_count)
 
-            chapters = pdf.detect_chapters(pdf_path)
-            embeddings = self._embed_chunks(chunks)
+            sanitized_texts = [_sanitize_for_embedding(chunk.text) for chunk in chunks]
+            embeddings = self._embed_texts(sanitized_texts)
             if len(chunks) != len(embeddings):
                 raise RuntimeError("Embedding count did not match chunk count")
-            self._books.replace_index(
-                book_id,
-                [
-                    IndexChapter(c.chapter_number, c.title, c.page_start, c.page_end)
-                    for c in chapters
-                ],
-                [
-                    IndexChunk(
-                        chunk.ordinal,
-                        chunk.page_start,
-                        chunk.page_end,
-                        chunk.text,
-                        self._sanitize_for_embedding(chunk.text),
-                        embedding,
-                    )
-                    for chunk, embedding in zip(chunks, embeddings, strict=True)
-                ],
-            )
+
+            index_chunks = _build_index_chunks(chunks, sanitized_texts, embeddings)
+            self._books.replace_index(book_id, chapters, index_chunks)
             return BookScanResult(
-                filename,
-                BookStatus.INDEXED,
-                page_count,
-                len(chunks),
-                "Text and embeddings indexed with page references",
-                ScanOutcome.INDEXED,
+                filename=filename,
+                status=BookStatus.INDEXED,
+                page_count=page_count,
+                chunk_count=len(chunks),
+                message="Text and embeddings indexed with page references",
+                outcome=ScanOutcome.INDEXED,
             )
         except Exception as error:
             logger.exception("Failed to ingest PDF '%s'", filename)
@@ -155,26 +144,64 @@ class BookIngestionService:
                 self._books.mark_failed(book_id)
             message = str(error) or "PDF processing failed"
             return BookScanResult(
-                filename, BookStatus.FAILED, page_count, 0, message, ScanOutcome.FAILED
+                filename=filename,
+                status=BookStatus.FAILED,
+                page_count=page_count,
+                chunk_count=0,
+                message=message,
+                outcome=ScanOutcome.FAILED,
             )
 
-    def _embed_chunks(self, chunks: list[TextChunk]) -> list[list[float]]:
-        texts = [self._sanitize_for_embedding(chunk.text) for chunk in chunks]
+    def _mark_no_text(self, book_id: UUID, filename: str, page_count: int) -> BookScanResult:
+        self._books.mark_failed(book_id)
+        logger.warning("No extractable text found in PDF '%s'; OCR may be required", filename)
+        return BookScanResult(
+            filename=filename,
+            status=BookStatus.FAILED,
+            page_count=page_count,
+            chunk_count=0,
+            message=NO_TEXT_MESSAGE,
+            outcome=ScanOutcome.FAILED,
+        )
+
+    def _embed_texts(self, texts: list[str]) -> list[list[float]]:
         embeddings: list[list[float]] = []
         for start in range(0, len(texts), EMBEDDING_BATCH_SIZE):
             embeddings.extend(self.ollama.embed(texts[start : start + EMBEDDING_BATCH_SIZE]))
         return embeddings
 
-    @staticmethod
-    def _sanitize_for_embedding(value: str) -> str:
-        value = value.replace("\x00", "")
-        value = re.sub(r"<\|[^\s|]+\|>", " ", value)
-        return " ".join(value.split())
 
-    @staticmethod
-    def _checksum(pdf_path: Path) -> str:
-        digest = hashlib.sha256()
-        with pdf_path.open("rb") as pdf_file:
-            for block in iter(lambda: pdf_file.read(8192), b""):
-                digest.update(block)
-        return digest.hexdigest()
+def _build_index_chunks(
+    chunks: Sequence[TextChunk],
+    sanitized_texts: Sequence[str],
+    embeddings: Sequence[list[float]],
+) -> list[IndexChunk]:
+    return [
+        IndexChunk(
+            ordinal=chunk.ordinal,
+            page_start=chunk.page_start,
+            page_end=chunk.page_end,
+            content=content,
+            embedding=embedding,
+        )
+        for chunk, content, embedding in zip(chunks, sanitized_texts, embeddings, strict=True)
+    ]
+
+
+def _sanitize_for_embedding(value: str) -> str:
+    value = value.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
+    value = re.sub(r"<\|[^\s|]+\|>", " ", value)
+    lines = [
+        re.sub(r"(?<=\S)[ \t]{2,}", " ", line.rstrip(" \t\f\v")) if line.strip() else ""
+        for line in value.split("\n")
+    ]
+    sanitized = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip("\n")
+    return sanitized.lstrip(" \t") if "\n" not in sanitized else sanitized
+
+
+def _checksum(pdf_path: Path) -> str:
+    digest = hashlib.sha256()
+    with pdf_path.open("rb") as pdf_file:
+        for block in iter(lambda: pdf_file.read(8192), b""):
+            digest.update(block)
+    return digest.hexdigest()

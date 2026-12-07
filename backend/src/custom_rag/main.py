@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from custom_rag.ingestion.catalog_router import router as catalog_router
 from custom_rag.ingestion.router import router as ingestion_router
-from custom_rag.ingestion.service import BookIngestionService, IndexService
+from custom_rag.ingestion.service import BookIngestionService, IndexService, IngestionJobService
 from custom_rag.search.router import router as search_router
 from custom_rag.settings import get_settings
 from custom_rag.shared.database import engine
@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.ingestion_service = BookIngestionService(
             settings, app.state.ollama, IndexService(engine)
         )
+        app.state.ingestion_job_service = IngestionJobService(engine)
         yield
 
 
@@ -55,7 +56,6 @@ app.add_exception_handler(OllamaError, ollama_error_handler)
 
 
 @app.get("/health")
-@app.get("/actuator/health")
 def health() -> dict[str, str]:
     with engine.connect() as connection:
         connection.execute(select(1))

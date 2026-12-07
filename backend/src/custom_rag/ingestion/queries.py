@@ -1,21 +1,22 @@
-from typing import Any
-
 from sqlmodel import col, select
 from sqlmodel.sql.expression import Select
 
-from custom_rag.ingestion.models import VectorStore
+from custom_rag.ingestion.models import Book, BookChunk, Chapter
 
 
 def find_passages(
     embedding: list[float], minimum_similarity: float, limit: int
-) -> Select[str, Any, float]:
-    distance = col(VectorStore.embedding).cosine_distance(embedding)  # ty: ignore[missing-attribute]
+) -> Select[BookChunk, str, str, float]:
+    distance = col(BookChunk.embedding).cosine_distance(embedding)  # ty: ignore[missing-attribute]
     return (
         select(
-            col(VectorStore.content),
-            col(VectorStore.metadata_),
+            BookChunk,
+            col(Book.title),
+            col(Chapter.title),
             (1 - distance).label("relevance"),
         )
+        .join(Book, col(BookChunk.book_id) == col(Book.id))
+        .join(Chapter, col(BookChunk.chapter_id) == col(Chapter.id))
         .where(distance <= 1 - minimum_similarity)
         .order_by(distance)
         .limit(limit)

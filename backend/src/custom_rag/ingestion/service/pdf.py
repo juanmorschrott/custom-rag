@@ -33,14 +33,35 @@ def detect_chapters(pdf_path: Path) -> list[ChapterBoundary]:
                 bookmarks_by_page[page_number] = " / ".join(parent_titles)
 
     if not bookmarks_by_page:
-        return [ChapterBoundary(1, "Unclassified", 1, page_count)]
+        return [
+            ChapterBoundary(
+                chapter_number=1,
+                title="Unclassified",
+                page_start=1,
+                page_end=page_count,
+            )
+        ]
 
     bookmarks = sorted(bookmarks_by_page.items())
     chapters: list[ChapterBoundary] = []
     first_bookmark_page = bookmarks[0][0]
     if first_bookmark_page > 1:
-        chapters.append(ChapterBoundary(1, "Front matter", 1, first_bookmark_page - 1))
+        chapters.append(
+            ChapterBoundary(
+                chapter_number=1,
+                title="Front matter",
+                page_start=1,
+                page_end=first_bookmark_page - 1,
+            )
+        )
     for index, (page_start, title) in enumerate(bookmarks):
         page_end = bookmarks[index + 1][0] - 1 if index + 1 < len(bookmarks) else page_count
-        chapters.append(ChapterBoundary(len(chapters) + 1, title, page_start, page_end))
+        chapters.append(
+            ChapterBoundary(
+                chapter_number=len(chapters) + 1,
+                title=title,
+                page_start=page_start,
+                page_end=page_end,
+            )
+        )
     return chapters

@@ -1,10 +1,9 @@
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
 from uuid import UUID, uuid4
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Column, DateTime, Index, Text, UniqueConstraint, text
+from sqlalchemy import Column, DateTime, Index, Text, UniqueConstraint, text
 from sqlmodel import Field, SQLModel
 
 
@@ -19,7 +18,6 @@ class JobStatus(StrEnum):
 class BookStatus(StrEnum):
     PENDING = "PENDING"
     PROCESSING = "PROCESSING"
-    EXTRACTED = "EXTRACTED"
     INDEXED = "INDEXED"
     FAILED = "FAILED"
 
@@ -58,19 +56,11 @@ class BookChunk(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     book_id: UUID = Field(foreign_key="books.id", ondelete="CASCADE")
-    chapter_id: UUID = Field(foreign_key="chapters.id")
+    chapter_id: UUID = Field(foreign_key="chapters.id", ondelete="CASCADE")
     ordinal: int
     page_start: int
     page_end: int
-    content: str
-
-
-class VectorStore(SQLModel, table=True):
-    __tablename__ = "vector_store"
-
-    id: UUID = Field(primary_key=True)
     content: str = Field(sa_type=Text)
-    metadata_: Any = Field(default=None, sa_column=Column("metadata", JSON))
     embedding: list[float] = Field(sa_column=Column(Vector(), nullable=False))
 
 

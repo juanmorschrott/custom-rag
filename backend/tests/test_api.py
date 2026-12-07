@@ -13,7 +13,13 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from custom_rag.ingestion.dto import BookScanResult, ScanOutcome, ScanReport
 from custom_rag.ingestion.models import Book, BookStatus
-from custom_rag.ingestion.service import BookIngestionService, Passage, get_ingestion_service
+from custom_rag.ingestion.service import (
+    BookIngestionService,
+    IngestionJobService,
+    Passage,
+    get_ingestion_job_service,
+    get_ingestion_service,
+)
 from custom_rag.main import app
 from custom_rag.shared.database import get_session
 from custom_rag.shared.dependencies import get_ollama
@@ -132,7 +138,16 @@ def test_search_rejects_blank_query(client: TestClient) -> None:
 
 def test_search_endpoint_calls_ingestion_service(client: TestClient) -> None:
     ingestion = Mock(spec=BookIngestionService)
-    ingestion.find_passages.return_value = [Passage("Book", "Chapter", 2, 2, "Text", 0.9)]
+    ingestion.find_passages.return_value = [
+        Passage(
+            book_title="Book",
+            chapter="Chapter",
+            page_start=2,
+            page_end=2,
+            excerpt="Text",
+            relevance=0.9,
+        )
+    ]
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.1]]
     ollama.answer.return_value = "Answer [1]"
@@ -160,12 +175,8 @@ def test_search_returns_service_unavailable_for_ollama_error(client: TestClient)
 def test_ingestion_job_routes_preserve_status_and_camel_case(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from custom_rag.ingestion import router as ingestion_api
-
     calls = []
-    monkeypatch.setattr(
-        ingestion_api.IngestionJobService, "run", lambda job_id: calls.append(job_id)
-    )
+    monkeypatch.setattr(IngestionJobService, "run", lambda self, job_id: calls.append(job_id))
     started = client.post("/api/ingestion/jobs")
 
     assert started.status_code == 202
@@ -186,22 +197,28 @@ def test_ingestion_job_routes_preserve_status_and_camel_case(
     assert calls == []
 
 
-def test_scan_response_does_not_expose_internal_outcome(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_scan_response_does_not_expose_internal_outcome(client: TestClient) -> None:
     ingestion = Mock(spec=BookIngestionService)
     ingestion.scan_books.return_value = ScanReport(
-        1,
-        1,
-        1,
-        0,
-        [BookScanResult("book.pdf", BookStatus.INDEXED, 0, 0, "Skipped", ScanOutcome.SKIPPED)],
+        discovered=1,
+        ingested=1,
+        skipped=1,
+        failed=0,
+        books=[
+            BookScanResult(
+                filename="book.pdf",
+                status=BookStatus.INDEXED,
+                page_count=0,
+                chunk_count=0,
+                message="Skipped",
+                outcome=ScanOutcome.SKIPPED,
+            )
+        ],
     )
+    jobs = Mock(spec=IngestionJobService)
+    jobs.scan_now.side_effect = lambda service, filename: service.scan_books(filename)
     app.dependency_overrides[get_ingestion_service] = lambda: ingestion
-    monkeypatch.setattr(
-        "custom_rag.ingestion.service.ingestion_job_service.IngestionJobService.scan_now",
-        lambda service, filename: service.scan_books(filename),
-    )
+    app.dependency_overrides[get_ingestion_job_service] = lambda: jobs
 
     response = client.post("/api/ingestion/scan")
 

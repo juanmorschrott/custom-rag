@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -10,28 +10,29 @@ from sqlmodel import Session, col, select
 from custom_rag.ingestion.models import IngestionJob, JobStatus
 
 logger = logging.getLogger(__name__)
+INGESTION_ADVISORY_LOCK_ID = 873252108
 
 
 class IngestionJobRepository:
-    @staticmethod
-    def find_active(session: Session) -> IngestionJob | None:
-        return session.exec(
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def find_active(self) -> IngestionJob | None:
+        return self.session.exec(
             select(IngestionJob)
             .where(col(IngestionJob.status).in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
             .order_by(col(IngestionJob.created_at).desc())
         ).first()
 
-    @staticmethod
-    def create(session: Session) -> IngestionJob:
+    def create(self) -> IngestionJob:
         job = IngestionJob()
-        session.add(job)
-        session.commit()
-        session.refresh(job)
+        self.session.add(job)
+        self.session.commit()
+        self.session.refresh(job)
         return job
 
-    @staticmethod
-    def find_next_pending_dispatch_for_update(session: Session) -> IngestionJob | None:
-        return session.exec(
+    def find_next_pending_dispatch_for_update(self) -> IngestionJob | None:
+        return self.session.exec(
             select(IngestionJob)
             .where(
                 IngestionJob.status == JobStatus.QUEUED,
@@ -41,31 +42,36 @@ class IngestionJobRepository:
             .with_for_update(skip_locked=True)
         ).first()
 
-    @staticmethod
-    @contextmanager
-    def execution_lock(engine: Engine) -> Generator[bool, None, None]:
-        with engine.connect() as connection:
-            acquired = bool(connection.scalar(select(func.pg_try_advisory_lock(873252108))))
-            connection.commit()
-            try:
-                yield acquired
-            finally:
-                if acquired:
-                    connection.rollback()
-                    connection.execute(select(func.pg_advisory_unlock(873252108)))
-                    connection.commit()
+    def find_by_id(self, job_id: UUID) -> IngestionJob | None:
+        return self.session.get(IngestionJob, job_id)
 
-    @staticmethod
-    def find_by_id(session: Session, job_id: UUID) -> IngestionJob | None:
-        return session.get(IngestionJob, job_id)
 
-    @staticmethod
-    def update(engine: Engine, job_id: UUID, update: Callable[[IngestionJob], None]) -> None:
-        with Session(engine) as session:
-            job = session.get(IngestionJob, job_id)
-            if job is None:
-                logger.warning("Cannot update ingestion job %s; it was not found", job_id)
-                return
-            update(job)
-            session.add(job)
-            session.commit()
+@contextmanager
+def execution_lock(engine: Engine) -> Generator[bool, None, None]:
+    """Acquire a PostgreSQL session advisory lock to serialize scans across workers."""
+    with engine.connect() as connection:
+        acquired = bool(
+            connection.scalar(select(func.pg_try_advisory_lock(INGESTION_ADVISORY_LOCK_ID)))
+        )
+        connection.commit()
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                # Roll back any aborted transaction state before releasing the session lock.
+                connection.rollback()
+                connection.execute(select(func.pg_advisory_unlock(INGESTION_ADVISORY_LOCK_ID)))
+                connection.commit()
+
+
+@contextmanager
+def edit_job(engine: Engine, job_id: UUID) -> Generator[IngestionJob | None, None, None]:
+    with Session(engine) as session:
+        job = session.get(IngestionJob, job_id)
+        if job is None:
+            logger.warning("Cannot update ingestion job %s; it was not found", job_id)
+            yield None
+            return
+        yield job
+        session.add(job)
+        session.commit()

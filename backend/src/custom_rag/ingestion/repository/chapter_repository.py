@@ -1,21 +1,21 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import delete
 from sqlmodel import Session, col
 
-from custom_rag.ingestion.dto import IndexChapter
+from custom_rag.ingestion.dto import ChapterBoundary
 from custom_rag.ingestion.models import Chapter
 
 
 class ChapterRepository:
-    @staticmethod
-    def delete_for_book(session: Session, book_id: UUID) -> None:
-        session.exec(delete(Chapter).where(col(Chapter.book_id) == book_id))
+    def __init__(self, session: Session) -> None:
+        self.session = session
 
-    @staticmethod
-    def add_for_book(
-        session: Session, book_id: UUID, chapters: list[IndexChapter]
-    ) -> list[Chapter]:
+    def delete_for_book(self, book_id: UUID) -> None:
+        self.session.exec(delete(Chapter).where(col(Chapter.book_id) == book_id))
+
+    def add_for_book(self, book_id: UUID, chapters: Sequence[ChapterBoundary]) -> list[Chapter]:
         rows = [
             Chapter(
                 book_id=book_id,
@@ -26,6 +26,6 @@ class ChapterRepository:
             )
             for chapter in chapters
         ]
-        session.add_all(rows)
-        session.flush()
+        self.session.add_all(rows)
+        self.session.flush()
         return rows

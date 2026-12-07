@@ -50,8 +50,7 @@ backend/
 │   │   │   ├── book_repository.py
 │   │   │   ├── book_chunk_repository.py
 │   │   │   ├── chapter_repository.py
-│   │   │   ├── ingestion_job_repository.py
-│   │   │   └── vector_store_repository.py
+│   │   │   └── ingestion_job_repository.py
 │   │   └── queries.py           # Optional: complex ORM queries
 │   └── search/                  # Search orchestration and answer generation
 │       ├── router.py
@@ -90,10 +89,10 @@ subsequent indexing, not the browser-to-server transfer.
 | `ingestion` | Accept and process PDFs, track scan jobs, manage the catalog and index, and retrieve passages. | Uploaded PDFs, ingestion jobs, books, chapters, chunks, and vectors. |
 | `search` | Embed a question, request relevant passages, and generate a grounded answer. | No database tables currently. |
 
-`ingestion` owns replacing a book's chapters, chunks, and vectors in one
-database transaction. `search` calls `ingestion.service` to retrieve passages;
-it does not query the vector table directly. The catalog endpoint belongs to
-`ingestion`.
+`ingestion` owns replacing a book's chapters and chunks (including their
+embeddings) in one database transaction. `search` calls `ingestion.service` to
+retrieve passages; it does not query `book_chunks` directly. The catalog
+endpoint belongs to `ingestion`.
 
 Cross-module calls use the owning module's service directly in-process. Services
 expose the operations and data contracts other modules need, not persistence
@@ -165,7 +164,7 @@ on its database connection remaining alive; it is not a fencing mechanism if
 that connection is lost while the worker is still processing. Use one worker
 with concurrency one and do not treat these safeguards as a distributed lease.
 
-Vector similarity queries use the mapped vector model and pgvector's
+Vector similarity queries use the mapped `BookChunk` model and pgvector's
 SQLAlchemy expressions. The database health check uses a SQLAlchemy expression
 without a model because it does not query application data.
 

@@ -1,10 +1,10 @@
-"""Create missing Custom RAG tables without modifying existing data."""
+"""Create initial Custom RAG relational and pgvector schema."""
 
 from alembic import op
 
 from custom_rag.settings import get_settings
 
-revision = "0001_python_backend_baseline"
+revision = "0001_initial_schema"
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -15,7 +15,7 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
     op.execute(
         """
-        CREATE TABLE IF NOT EXISTS books (
+        CREATE TABLE books (
             id UUID PRIMARY KEY,
             title VARCHAR(300) NOT NULL,
             author VARCHAR(300),
@@ -28,9 +28,9 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE IF NOT EXISTS chapters (
+        CREATE TABLE chapters (
             id UUID PRIMARY KEY,
-            book_id UUID NOT NULL REFERENCES books (id),
+            book_id UUID NOT NULL REFERENCES books (id) ON DELETE CASCADE,
             chapter_number INTEGER NOT NULL,
             title VARCHAR(500) NOT NULL,
             page_start INTEGER,
@@ -40,22 +40,23 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        """
-        CREATE TABLE IF NOT EXISTS book_chunks (
+        f"""
+        CREATE TABLE book_chunks (
             id UUID PRIMARY KEY,
             book_id UUID NOT NULL REFERENCES books (id) ON DELETE CASCADE,
-            chapter_id UUID NOT NULL REFERENCES chapters (id),
+            chapter_id UUID NOT NULL REFERENCES chapters (id) ON DELETE CASCADE,
             ordinal INTEGER NOT NULL,
             page_start INTEGER NOT NULL,
             page_end INTEGER NOT NULL,
             content TEXT NOT NULL,
+            embedding VECTOR({dimensions}) NOT NULL,
             CONSTRAINT uq_book_chunks_book_ordinal UNIQUE (book_id, ordinal)
         )
         """
     )
     op.execute(
         """
-        CREATE TABLE IF NOT EXISTS ingestion_jobs (
+        CREATE TABLE ingestion_jobs (
             id UUID PRIMARY KEY,
             status VARCHAR(30) NOT NULL,
             total_files INTEGER NOT NULL DEFAULT 0,
@@ -71,33 +72,26 @@ def upgrade() -> None:
         )
         """
     )
+    op.execute("CREATE INDEX idx_books_status ON books (status)")
+    op.execute("CREATE INDEX idx_chapters_book_id ON chapters (book_id)")
+    op.execute("CREATE INDEX idx_book_chunks_book_id ON book_chunks (book_id)")
+    op.execute("CREATE INDEX idx_book_chunks_chapter_id ON book_chunks (chapter_id)")
     op.execute(
-        f"""
-        CREATE TABLE IF NOT EXISTS vector_store (
-            id UUID PRIMARY KEY,
-            content TEXT NOT NULL,
-            metadata JSON,
-            embedding VECTOR({dimensions}) NOT NULL
-        )
+        """
+        CREATE INDEX idx_book_chunks_embedding
+        ON book_chunks USING hnsw (embedding vector_cosine_ops)
         """
     )
-    op.execute("CREATE INDEX IF NOT EXISTS idx_chapters_book_id ON chapters (book_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_books_status ON books (status)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_book_chunks_book_id ON book_chunks (book_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_book_chunks_chapter_id ON book_chunks (chapter_id)")
     op.execute(
         """
-        CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_status_created_at
+        CREATE INDEX idx_ingestion_jobs_status_created_at
         ON ingestion_jobs (status, created_at DESC)
-        """
-    )
-    op.execute(
-        """
-        CREATE INDEX IF NOT EXISTS vector_store_embedding_idx
-        ON vector_store USING hnsw (embedding vector_cosine_ops)
         """
     )
 
 
 def downgrade() -> None:
-    raise NotImplementedError("This baseline migration is intentionally non-destructive.")
+    op.execute("DROP TABLE IF EXISTS ingestion_jobs")
+    op.execute("DROP TABLE IF EXISTS book_chunks")
+    op.execute("DROP TABLE IF EXISTS chapters")
+    op.execute("DROP TABLE IF EXISTS books")

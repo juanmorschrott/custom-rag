@@ -19,10 +19,11 @@ def publish(job_id: str) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    job_service = IngestionJobService(engine)
     while True:
         try:
             with Session(engine) as session:
-                dispatched = IngestionJobService.dispatch_next(session, publish)
+                dispatched = job_service.dispatch_next(session, publish)
             if not dispatched:
                 time.sleep(1)
         except (BrokerError, OSError, psycopg.Error, SQLAlchemyError):

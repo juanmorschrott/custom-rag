@@ -16,7 +16,7 @@ class PageText:
     text: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TextChunk:
     ordinal: int
     page_start: int
@@ -24,7 +24,7 @@ class TextChunk:
     text: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ChapterBoundary:
     chapter_number: int
     title: str
@@ -32,25 +32,16 @@ class ChapterBoundary:
     page_end: int
 
 
-@dataclass(frozen=True)
-class IndexChapter:
-    chapter_number: int
-    title: str
-    page_start: int
-    page_end: int
-
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class IndexChunk:
     ordinal: int
     page_start: int
     page_end: int
-    text: str
-    embedding_text: str
+    content: str
     embedding: list[float]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Passage:
     book_title: str
     chapter: str
@@ -60,7 +51,7 @@ class Passage:
     relevance: float | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BookScanResult:
     filename: str
     status: BookStatus
@@ -70,7 +61,7 @@ class BookScanResult:
     outcome: ScanOutcome
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ScanReport:
     discovered: int
     ingested: int

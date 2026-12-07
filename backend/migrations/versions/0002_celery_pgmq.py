@@ -5,7 +5,7 @@ from alembic import op
 from pgmq import get_embedded_install_sql, install_pgmq_sql
 
 revision = "0002_celery_pgmq"
-down_revision = "0001_python_backend_baseline"
+down_revision = "0001_initial_schema"
 branch_labels = None
 depends_on = None
 

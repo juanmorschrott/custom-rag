@@ -27,9 +27,9 @@ def test_derives_chapter_ranges_from_bookmarks(tmp_path: Path) -> None:
     document.close()
 
     assert detect_chapters(pdf_path) == [
-        ChapterBoundary(1, "Front matter", 1, 1),
-        ChapterBoundary(2, "Foundations", 2, 2),
-        ChapterBoundary(3, "Design", 3, 4),
+        ChapterBoundary(chapter_number=1, title="Front matter", page_start=1, page_end=1),
+        ChapterBoundary(chapter_number=2, title="Foundations", page_start=2, page_end=2),
+        ChapterBoundary(chapter_number=3, title="Design", page_start=3, page_end=4),
     ]
 
 
@@ -41,7 +41,9 @@ def test_uses_unclassified_chapter_without_bookmarks(tmp_path: Path) -> None:
     document.save(pdf_path)
     document.close()
 
-    assert detect_chapters(pdf_path) == [ChapterBoundary(1, "Unclassified", 1, 2)]
+    assert detect_chapters(pdf_path) == [
+        ChapterBoundary(chapter_number=1, title="Unclassified", page_start=1, page_end=2)
+    ]
 
 
 def test_removes_null_bytes() -> None:

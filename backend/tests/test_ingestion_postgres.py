@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from custom_rag.ingestion.dto import IndexChapter, IndexChunk
+from custom_rag.ingestion.dto import ChapterBoundary, IndexChunk
 from custom_rag.ingestion.models import Book, BookChunk, BookStatus, Chapter
 from custom_rag.ingestion.service import IndexService
 
@@ -27,14 +27,22 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
         schema_created = True
         SQLModel.metadata.create_all(
             test_engine,
-            tables=[Book.__table__, Chapter.__table__, BookChunk.__table__],
+            tables=[Book.__table__, Chapter.__table__],
             checkfirst=False,
         )
         with test_engine.begin() as connection:
             connection.execute(
                 text(
-                    "CREATE TABLE vector_store "
-                    "(id UUID PRIMARY KEY, content TEXT, metadata JSON, embedding vector(3))"
+                    "CREATE TABLE book_chunks ("
+                    "id UUID PRIMARY KEY, "
+                    "book_id UUID NOT NULL REFERENCES books (id) ON DELETE CASCADE, "
+                    "chapter_id UUID NOT NULL REFERENCES chapters (id) ON DELETE CASCADE, "
+                    "ordinal INTEGER NOT NULL, "
+                    "page_start INTEGER NOT NULL, "
+                    "page_end INTEGER NOT NULL, "
+                    "content TEXT NOT NULL, "
+                    "embedding vector(3) NOT NULL, "
+                    "CONSTRAINT uq_book_chunks_book_ordinal UNIQUE (book_id, ordinal))"
                 )
             )
             table_schemas = connection.execute(
@@ -45,14 +53,23 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
                 "books",
                 "chapters",
                 "book_chunks",
-                "vector_store",
             }
 
         repository = IndexService(test_engine)
         book_id, already_indexed = repository.start_indexing("Book", "book.pdf", "a" * 64)
         assert not already_indexed
-        chapters = [IndexChapter(1, "Original chapter", 1, 1)]
-        chunks = [IndexChunk(0, 1, 1, "Original", "Original", [1.0, 0.0, 0.0])]
+        chapters = [
+            ChapterBoundary(chapter_number=1, title="Original chapter", page_start=1, page_end=1)
+        ]
+        chunks = [
+            IndexChunk(
+                ordinal=0,
+                page_start=1,
+                page_end=1,
+                content="Original",
+                embedding=[1.0, 0.0, 0.0],
+            )
+        ]
         repository.replace_index(book_id, chapters, chunks)
 
         passages = repository.find_passages([1.0, 0.0, 0.0], 0.25, 5)
@@ -66,12 +83,30 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
         assert repository.start_indexing("Book", "book.pdf", "a" * 64) == (book_id, True)
 
         duplicate_chunks = [
-            IndexChunk(0, 1, 1, "Replacement", "Replacement", [1.0, 0.0, 0.0]),
-            IndexChunk(0, 1, 1, "Duplicate", "Duplicate", [0.0, 1.0, 0.0]),
+            IndexChunk(
+                ordinal=0,
+                page_start=1,
+                page_end=1,
+                content="Replacement",
+                embedding=[1.0, 0.0, 0.0],
+            ),
+            IndexChunk(
+                ordinal=0,
+                page_start=1,
+                page_end=1,
+                content="Duplicate",
+                embedding=[0.0, 1.0, 0.0],
+            ),
         ]
         with pytest.raises(IntegrityError):
             repository.replace_index(
-                book_id, [IndexChapter(1, "Replacement chapter", 1, 1)], duplicate_chunks
+                book_id,
+                [
+                    ChapterBoundary(
+                        chapter_number=1, title="Replacement chapter", page_start=1, page_end=1
+                    )
+                ],
+                duplicate_chunks,
             )
 
         with Session(test_engine) as session:
@@ -83,8 +118,20 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
         with pytest.raises(DataError):
             repository.replace_index(
                 book_id,
-                [IndexChapter(1, "Invalid chapter", 1, 1)],
-                [IndexChunk(0, 1, 1, "Invalid", "Invalid", [1.0, 0.0])],
+                [
+                    ChapterBoundary(
+                        chapter_number=1, title="Invalid chapter", page_start=1, page_end=1
+                    )
+                ],
+                [
+                    IndexChunk(
+                        ordinal=0,
+                        page_start=1,
+                        page_end=1,
+                        content="Invalid",
+                        embedding=[1.0, 0.0],
+                    )
+                ],
             )
         with Session(test_engine) as session:
             assert session.exec(select(Chapter.title)).all() == ["Original chapter"]
@@ -94,10 +141,22 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
         other_id, _ = repository.start_indexing("Other book", "other.pdf", "b" * 64)
         repository.replace_index(
             other_id,
-            [IndexChapter(1, "Other chapter", 1, 2)],
+            [ChapterBoundary(chapter_number=1, title="Other chapter", page_start=1, page_end=2)],
             [
-                IndexChunk(0, 1, 1, "Relevant", "Relevant", [0.8, 0.6, 0.0]),
-                IndexChunk(1, 2, 2, "Irrelevant", "Irrelevant", [0.0, 1.0, 0.0]),
+                IndexChunk(
+                    ordinal=0,
+                    page_start=1,
+                    page_end=1,
+                    content="Relevant",
+                    embedding=[0.8, 0.6, 0.0],
+                ),
+                IndexChunk(
+                    ordinal=1,
+                    page_start=2,
+                    page_end=2,
+                    content="Irrelevant",
+                    embedding=[0.0, 1.0, 0.0],
+                ),
             ],
         )
         results = repository.find_passages([1.0, 0.0, 0.0], 0.25, 5)
@@ -107,8 +166,16 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
 
         repository.replace_index(
             book_id,
-            [IndexChapter(1, "Updated chapter", 1, 1)],
-            [IndexChunk(0, 1, 1, "Updated", "Updated", [1.0, 0.0, 0.0])],
+            [ChapterBoundary(chapter_number=1, title="Updated chapter", page_start=1, page_end=1)],
+            [
+                IndexChunk(
+                    ordinal=0,
+                    page_start=1,
+                    page_end=1,
+                    content="Updated",
+                    embedding=[1.0, 0.0, 0.0],
+                )
+            ],
         )
         results = repository.find_passages([1.0, 0.0, 0.0], 0.25, 5)
         assert [result.excerpt for result in results] == ["Updated", "Relevant"]

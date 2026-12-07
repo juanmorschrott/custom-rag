@@ -4,20 +4,25 @@ from datetime import UTC, datetime
 from threading import Lock
 from uuid import UUID
 
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from custom_rag.ingestion.dto import BookScanResult, ScanOutcome, ScanReport
 from custom_rag.ingestion.models import IngestionJob, JobStatus
-from custom_rag.ingestion.repository.ingestion_job_repository import IngestionJobRepository
+from custom_rag.ingestion.repository.ingestion_job_repository import (
+    IngestionJobRepository,
+    edit_job,
+    execution_lock,
+)
 from custom_rag.ingestion.service.book_ingestion_service import BookIngestionService
 from custom_rag.ingestion.service.index_service import IndexService
 from custom_rag.settings import get_settings
-from custom_rag.shared.database import engine
 from custom_rag.shared.ollama import OllamaClient
 
 logger = logging.getLogger(__name__)
 _job_start_lock = Lock()
+ACTIVE_JOB_CONSTRAINT = "uq_ingestion_job_active"
 
 
 class IngestionBusyError(RuntimeError):
@@ -25,35 +30,34 @@ class IngestionBusyError(RuntimeError):
 
 
 class IngestionJobService:
-    @staticmethod
-    def scan_now(service: BookIngestionService, filename: str | None) -> ScanReport:
-        with IngestionJobRepository.execution_lock(engine) as acquired:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def scan_now(self, service: BookIngestionService, filename: str | None) -> ScanReport:
+        with execution_lock(self.engine) as acquired:
             if not acquired:
                 raise IngestionBusyError("Another ingestion is already running")
             return service.scan_books(filename)
 
-    @staticmethod
-    def start(session: Session) -> tuple[IngestionJob, bool]:
+    def start(self, session: Session) -> tuple[IngestionJob, bool]:
+        jobs = IngestionJobRepository(session)
         with _job_start_lock:
             while True:
-                active_job = IngestionJobRepository.find_active(session)
+                active_job = jobs.find_active()
                 if active_job is not None:
                     logger.debug("Returning active ingestion job %s", active_job.id)
                     return active_job, False
                 try:
-                    job = IngestionJobRepository.create(session)
+                    job = jobs.create()
                     logger.info("Queued asynchronous ingestion job %s", job.id)
                     return job, True
                 except IntegrityError as error:
                     session.rollback()
-                    if getattr(getattr(error.orig, "diag", None), "constraint_name", None) != (
-                        "uq_ingestion_job_active"
-                    ):
+                    if not _is_active_job_conflict(error):
                         raise
 
-    @staticmethod
-    def dispatch_next(session: Session, publish: Callable[[str], None]) -> bool:
-        job = IngestionJobRepository.find_next_pending_dispatch_for_update(session)
+    def dispatch_next(self, session: Session, publish: Callable[[str], None]) -> bool:
+        job = IngestionJobRepository(session).find_next_pending_dispatch_for_update()
         if job is None:
             session.rollback()
             return False
@@ -63,94 +67,107 @@ class IngestionJobService:
         session.commit()
         return True
 
-    @staticmethod
-    def find(session: Session, job_id: UUID) -> IngestionJob | None:
-        return IngestionJobRepository.find_by_id(session, job_id)
+    def find(self, session: Session, job_id: UUID) -> IngestionJob | None:
+        return IngestionJobRepository(session).find_by_id(job_id)
 
-    @staticmethod
-    def execute(job_id: UUID) -> bool:
-        with IngestionJobRepository.execution_lock(engine) as acquired:
+    def execute(self, job_id: UUID) -> bool:
+        with execution_lock(self.engine) as acquired:
             if not acquired:
                 return False
-            with Session(engine) as session:
-                job = IngestionJobRepository.find_by_id(session, job_id)
+            with Session(self.engine) as session:
+                job = IngestionJobRepository(session).find_by_id(job_id)
                 if job is None:
                     raise RuntimeError(f"Ingestion job not found: {job_id}")
                 if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
                     logger.info("Ignoring completed ingestion job %s", job_id)
                     return True
-            IngestionJobService.run(job_id)
+            self.run(job_id)
             return True
 
-    @staticmethod
-    def run(job_id: UUID) -> None:
+    def run(self, job_id: UUID) -> None:
         ollama: OllamaClient | None = None
         try:
             settings = get_settings()
             ollama = OllamaClient(settings)
-            service = BookIngestionService(settings, ollama, IndexService(engine))
+            service = BookIngestionService(settings, ollama, IndexService(self.engine))
             total_files = len(service.discover_pdf_files())
-            IngestionJobRepository.update(
-                engine, job_id, lambda job: IngestionJobService._start(job, total_files)
-            )
+            self._mark_started(job_id, total_files)
             if total_files == 0:
                 return
             service.scan_books(
-                on_file_started=lambda filename: IngestionJobRepository.update(
-                    engine, job_id, lambda job: setattr(job, "current_filename", filename)
-                ),
-                on_file_finished=lambda result: IngestionJobRepository.update(
-                    engine, job_id, lambda job: IngestionJobService._record_result(job, result)
-                ),
+                on_file_started=lambda filename: self._set_current_file(job_id, filename),
+                on_file_finished=lambda result: self._record_file_result(job_id, result),
             )
-            IngestionJobRepository.update(engine, job_id, IngestionJobService._complete)
+            self._mark_completed(job_id)
             logger.info("Completed ingestion job %s", job_id)
         except Exception as error:
             logger.exception("Ingestion job %s failed", job_id)
             message = str(error) or "Ingestion job failed"
-            IngestionJobRepository.update(
-                engine, job_id, lambda job: IngestionJobService._fail(job, message)
-            )
+            self._mark_failed(job_id, message)
         finally:
             if ollama is not None:
                 ollama.close()
 
-    @staticmethod
-    def _start(job: IngestionJob, total_files: int) -> None:
-        now = datetime.now(UTC)
-        job.total_files = total_files
-        job.processed_files = 0
-        job.indexed_files = 0
-        job.skipped_files = 0
-        job.failed_files = 0
-        job.current_filename = None
-        job.last_error = None
-        job.started_at = now
-        job.status = JobStatus.RUNNING if total_files else JobStatus.COMPLETED
-        if not total_files:
-            job.finished_at = now
+    def _mark_started(self, job_id: UUID, total_files: int) -> None:
+        with edit_job(self.engine, job_id) as job:
+            if job is not None:
+                _apply_start(job, total_files)
 
-    @staticmethod
-    def _record_result(job: IngestionJob, result: BookScanResult) -> None:
-        job.processed_files += 1
-        job.current_filename = None
-        if result.outcome == ScanOutcome.SKIPPED:
-            job.skipped_files += 1
-        elif result.outcome == ScanOutcome.INDEXED:
-            job.indexed_files += 1
-        else:
-            job.failed_files += 1
-            job.last_error = f"{result.filename}: {result.message}"
+    def _set_current_file(self, job_id: UUID, filename: str) -> None:
+        with edit_job(self.engine, job_id) as job:
+            if job is not None:
+                job.current_filename = filename
 
-    @staticmethod
-    def _complete(job: IngestionJob) -> None:
-        job.status = JobStatus.COMPLETED_WITH_ERRORS if job.failed_files else JobStatus.COMPLETED
-        job.current_filename = None
-        job.finished_at = datetime.now(UTC)
+    def _record_file_result(self, job_id: UUID, result: BookScanResult) -> None:
+        with edit_job(self.engine, job_id) as job:
+            if job is not None:
+                record_job_result(job, result)
 
-    @staticmethod
-    def _fail(job: IngestionJob, message: str) -> None:
-        job.status = JobStatus.FAILED
-        job.last_error = message
-        job.current_filename = None
-        job.finished_at = datetime.now(UTC)
+    def _mark_completed(self, job_id: UUID) -> None:
+        with edit_job(self.engine, job_id) as job:
+            if job is not None:
+                job.status = (
+                    JobStatus.COMPLETED_WITH_ERRORS if job.failed_files else JobStatus.COMPLETED
+                )
+                job.current_filename = None
+                job.finished_at = datetime.now(UTC)
+
+    def _mark_failed(self, job_id: UUID, message: str) -> None:
+        with edit_job(self.engine, job_id) as job:
+            if job is not None:
+                job.status = JobStatus.FAILED
+                job.last_error = message
+                job.current_filename = None
+                job.finished_at = datetime.now(UTC)
+
+
+def record_job_result(job: IngestionJob, result: BookScanResult) -> None:
+    job.processed_files += 1
+    job.current_filename = None
+    if result.outcome == ScanOutcome.SKIPPED:
+        job.skipped_files += 1
+    elif result.outcome == ScanOutcome.INDEXED:
+        job.indexed_files += 1
+    else:
+        job.failed_files += 1
+        job.last_error = f"{result.filename}: {result.message}"
+
+
+def _apply_start(job: IngestionJob, total_files: int) -> None:
+    now = datetime.now(UTC)
+    job.total_files = total_files
+    job.processed_files = 0
+    job.indexed_files = 0
+    job.skipped_files = 0
+    job.failed_files = 0
+    job.current_filename = None
+    job.last_error = None
+    job.started_at = now
+    job.status = JobStatus.RUNNING if total_files else JobStatus.COMPLETED
+    if not total_files:
+        job.finished_at = now
+
+
+def _is_active_job_conflict(error: IntegrityError) -> bool:
+    diag = getattr(error.orig, "diag", None)
+    return getattr(diag, "constraint_name", None) == ACTIVE_JOB_CONSTRAINT

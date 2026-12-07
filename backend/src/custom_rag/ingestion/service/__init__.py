@@ -22,12 +22,14 @@ __all__ = [
     "IndexService",
     "IngestionBusyError",
     "IngestionJobService",
+    "IngestionJobServiceDep",
     "IngestionServiceDep",
     "InvalidUploadError",
     "Passage",
     "ScanReport",
     "UploadBusyError",
     "UploadTooLargeError",
+    "get_ingestion_job_service",
     "get_ingestion_service",
     "list_books",
     "save_pdf",
@@ -38,4 +40,9 @@ def get_ingestion_service(request: Request) -> BookIngestionService:
     return request.app.state.ingestion_service
 
 
+def get_ingestion_job_service(request: Request) -> IngestionJobService:
+    return request.app.state.ingestion_job_service
+
+
 IngestionServiceDep = Annotated[BookIngestionService, Depends(get_ingestion_service)]
+IngestionJobServiceDep = Annotated[IngestionJobService, Depends(get_ingestion_job_service)]

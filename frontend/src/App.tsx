@@ -17,7 +17,7 @@ type SearchResponse = {
   results: SearchResult[]
 }
 
-type BookStatus = 'PENDING' | 'PROCESSING' | 'EXTRACTED' | 'INDEXED' | 'FAILED'
+type BookStatus = 'PENDING' | 'PROCESSING' | 'INDEXED' | 'FAILED'
 
 type CatalogBook = {
   id: string
