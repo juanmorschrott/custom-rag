@@ -1,6 +1,6 @@
 import logging
 
-from custom_rag.ingestion.service import BookIngestionService
+from custom_rag.library.service import LibraryService
 from custom_rag.search.schema import SearchResponse, SearchResultResponse
 from custom_rag.shared.ollama import OllamaClient
 
@@ -16,13 +16,13 @@ RESULT_LIMIT = 5
 
 
 class SearchService:
-    def __init__(self, ollama: OllamaClient, ingestion: BookIngestionService) -> None:
+    def __init__(self, ollama: OllamaClient, library: LibraryService) -> None:
         self.ollama = ollama
-        self.ingestion = ingestion
+        self.library = library
 
     def search(self, query: str) -> SearchResponse:
         query_embedding = self.ollama.embed([query])[0]
-        passages = self.ingestion.find_passages(query_embedding, SIMILARITY_THRESHOLD, RESULT_LIMIT)
+        passages = self.library.find_passages(query_embedding, SIMILARITY_THRESHOLD, RESULT_LIMIT)
         results = [SearchResultResponse.model_validate(passage) for passage in passages]
         if not results:
             logger.info("Search found no relevant passages")

@@ -2,8 +2,10 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+from sqlmodel import SQLModel
 
-from custom_rag.ingestion.models import Book
+from custom_rag.ingestion import models as _ingestion_models  # noqa: F401
+from custom_rag.library import models as _library_models  # noqa: F401
 from custom_rag.settings import get_settings
 
 # this is the Alembic Config object, which provides
@@ -20,7 +22,7 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
-target_metadata = Book.metadata
+target_metadata = SQLModel.metadata
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

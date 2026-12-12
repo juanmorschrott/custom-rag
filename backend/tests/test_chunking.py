@@ -1,7 +1,8 @@
 import pytest
 
-from custom_rag.ingestion.dto import ChapterBoundary, PageText
+from custom_rag.ingestion.dto import PageText
 from custom_rag.ingestion.service.chunking import chunk_pages
+from custom_rag.library.service import ChapterBoundary
 
 
 def test_splits_text_with_overlap_and_page_metadata() -> None:

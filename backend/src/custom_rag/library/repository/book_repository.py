@@ -2,7 +2,7 @@ from uuid import UUID
 
 from sqlmodel import Session, col, select
 
-from custom_rag.ingestion.models import Book, BookStatus
+from custom_rag.library.models import Book, BookStatus
 
 
 class BookRepository:

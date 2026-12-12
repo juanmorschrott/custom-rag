@@ -12,14 +12,14 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from custom_rag.ingestion.dto import BookScanResult, ScanOutcome, ScanReport
-from custom_rag.ingestion.models import Book, BookStatus
 from custom_rag.ingestion.service import (
     BookIngestionService,
     IngestionJobService,
-    Passage,
     get_ingestion_job_service,
     get_ingestion_service,
 )
+from custom_rag.library.models import Book, BookStatus
+from custom_rag.library.service import LibraryService, Passage, get_library_service
 from custom_rag.main import app
 from custom_rag.shared.database import get_session
 from custom_rag.shared.dependencies import get_ollama
@@ -136,9 +136,9 @@ def test_search_rejects_blank_query(client: TestClient) -> None:
     assert response.status_code == 422
 
 
-def test_search_endpoint_calls_ingestion_service(client: TestClient) -> None:
-    ingestion = Mock(spec=BookIngestionService)
-    ingestion.find_passages.return_value = [
+def test_search_endpoint_calls_library_service(client: TestClient) -> None:
+    library = Mock(spec=LibraryService)
+    library.find_passages.return_value = [
         Passage(
             book_title="Book",
             chapter="Chapter",
@@ -151,14 +151,14 @@ def test_search_endpoint_calls_ingestion_service(client: TestClient) -> None:
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.1]]
     ollama.answer.return_value = "Answer [1]"
-    app.dependency_overrides[get_ingestion_service] = lambda: ingestion
+    app.dependency_overrides[get_library_service] = lambda: library
     app.dependency_overrides[get_ollama] = lambda: ollama
 
     response = client.post("/api/search", json={"query": "example"})
 
     assert response.status_code == 200
     assert response.json()["results"][0]["bookTitle"] == "Book"
-    ingestion.find_passages.assert_called_once_with([0.1], 0.25, 5)
+    library.find_passages.assert_called_once_with([0.1], 0.25, 5)
 
 
 def test_search_returns_service_unavailable_for_ollama_error(client: TestClient) -> None:

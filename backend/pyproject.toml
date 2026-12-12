@@ -44,11 +44,20 @@ target-version = "py312"
 root_package = "custom_rag"
 
 [[tool.importlinter.contracts]]
+name = "Library internals are private to the module"
+type = "protected"
+protected_modules = ["custom_rag.library"]
+allowed_importers = ["custom_rag.main"]
+ignore_imports = [
+    "custom_rag.ingestion.** -> custom_rag.library.service",
+    "custom_rag.search.** -> custom_rag.library.service",
+]
+
+[[tool.importlinter.contracts]]
 name = "Ingestion internals are private to the module"
 type = "protected"
 protected_modules = ["custom_rag.ingestion"]
 allowed_importers = ["custom_rag.main"]
-ignore_imports = ["custom_rag.search.** -> custom_rag.ingestion.service"]
 
 [[tool.importlinter.contracts]]
 name = "Search internals are private to the module"
@@ -61,6 +70,7 @@ name = "Shared infrastructure does not depend on feature modules"
 type = "forbidden"
 source_modules = ["custom_rag.shared"]
 forbidden_modules = [
+    "custom_rag.library",
     "custom_rag.ingestion",
     "custom_rag.search",
 ]
@@ -69,11 +79,14 @@ forbidden_modules = [
 name = "Routers do not import repositories"
 type = "forbidden"
 source_modules = [
+    "custom_rag.library.router",
     "custom_rag.ingestion.router",
-    "custom_rag.ingestion.catalog_router",
     "custom_rag.search.router",
 ]
-forbidden_modules = ["custom_rag.ingestion.repository"]
+forbidden_modules = [
+    "custom_rag.library.repository",
+    "custom_rag.ingestion.repository",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

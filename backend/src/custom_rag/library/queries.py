@@ -1,7 +1,7 @@
 from sqlmodel import col, select
 from sqlmodel.sql.expression import Select
 
-from custom_rag.ingestion.models import Book, BookChunk, Chapter
+from custom_rag.library.models import Book, BookChunk, Chapter
 
 
 def find_passages(

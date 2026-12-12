@@ -16,7 +16,7 @@ from custom_rag.ingestion.repository.ingestion_job_repository import (
     execution_lock,
 )
 from custom_rag.ingestion.service.book_ingestion_service import BookIngestionService
-from custom_rag.ingestion.service.index_service import IndexService
+from custom_rag.library.service import LibraryService
 from custom_rag.settings import get_settings
 from custom_rag.shared.ollama import OllamaClient
 
@@ -89,7 +89,7 @@ class IngestionJobService:
         try:
             settings = get_settings()
             ollama = OllamaClient(settings)
-            service = BookIngestionService(settings, ollama, IndexService(self.engine))
+            service = BookIngestionService(settings, ollama, LibraryService(self.engine))
             total_files = len(service.discover_pdf_files())
             self._mark_started(job_id, total_files)
             if total_files == 0:

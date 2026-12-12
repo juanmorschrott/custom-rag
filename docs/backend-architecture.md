@@ -30,14 +30,23 @@ backend/
 │   │   ├── ollama.py
 │   │   ├── dependencies.py
 │   │   └── http.py
-│   ├── ingestion/               # PDF processing, catalog, and index
+│   ├── library/                 # Catalog, indexed chunks, and vector retrieval
 │   │   ├── router.py
-│   │   ├── catalog_router.py
+│   │   ├── service.py           # Public service entry point and contracts
+│   │   ├── models.py
+│   │   ├── schema.py            # HTTP request and response models
+│   │   ├── dto.py               # Internal and service-transfer data
+│   │   ├── queries.py           # Complex ORM/pgvector queries
+│   │   └── repository/
+│   │       ├── book_repository.py
+│   │       ├── book_chunk_repository.py
+│   │       └── chapter_repository.py
+│   ├── ingestion/               # PDF uploads, processing, and scan jobs
+│   │   ├── router.py
 │   │   ├── tasks.py             # Celery task adapter
 │   │   ├── dispatcher.py        # Recoverable task publication
 │   │   ├── service/
 │   │   │   ├── __init__.py      # Public service entry point
-│   │   │   ├── index_service.py
 │   │   │   ├── book_ingestion_service.py
 │   │   │   ├── ingestion_job_service.py
 │   │   │   ├── upload_service.py
@@ -46,12 +55,8 @@ backend/
 │   │   ├── models.py
 │   │   ├── schema.py            # HTTP request and response models
 │   │   ├── dto.py               # Internal and service-transfer data
-│   │   ├── repository/
-│   │   │   ├── book_repository.py
-│   │   │   ├── book_chunk_repository.py
-│   │   │   ├── chapter_repository.py
-│   │   │   └── ingestion_job_repository.py
-│   │   └── queries.py           # Optional: complex ORM queries
+│   │   └── repository/
+│   │       └── ingestion_job_repository.py
 │   └── search/                  # Search orchestration and answer generation
 │       ├── router.py
 │       ├── service.py
@@ -77,27 +82,30 @@ migration entrypoints are also module-level functions.
 Keep business logic and orchestration in a module's service layer. When a module
 has multiple services or helper files, group them in a `service/` package. Its
 `__init__.py` exposes the module's public services and contracts; other modules
-must not import implementation files directly. Ingestion separates index
-operations, book processing, job orchestration, and PDF uploads into separate
-services. The API validates and saves uploads; the Celery worker handles
-subsequent indexing, not the browser-to-server transfer.
+must not import implementation files directly. Ingestion separates book processing, job orchestration, and PDF uploads into
+separate services, while `library` owns catalog and index operations. The API
+validates and saves uploads; the Celery worker handles subsequent indexing, not
+the browser-to-server transfer.
 
 ## Module responsibilities and data ownership
 
 | Module | Responsibility | Owned data |
 |---|---|---|
-| `ingestion` | Accept and process PDFs, track scan jobs, manage the catalog and index, and retrieve passages. | Uploaded PDFs, ingestion jobs, books, chapters, chunks, and vectors. |
-| `search` | Embed a question, request relevant passages, and generate a grounded answer. | No database tables currently. |
+| `library` | Manage the book catalog, replace book indexes atomically, and retrieve passages. | Books, chapters, chunks, and embeddings. |
+| `ingestion` | Accept and process PDFs, track scan jobs, and write indexed content through `library.service`. | Uploaded PDFs and ingestion jobs. |
+| `search` | Embed a question, request relevant passages from `library.service`, and generate a grounded answer. | No database tables currently. |
 
-`ingestion` owns replacing a book's chapters and chunks (including their
-embeddings) in one database transaction. `search` calls `ingestion.service` to
-retrieve passages; it does not query `book_chunks` directly. The catalog
-endpoint belongs to `ingestion`.
+`library` owns replacing a book's chapters and chunks (including their
+embeddings) in one database transaction, as well as the catalog endpoint
+(`GET /api/books`). Both `ingestion` and `search` call `library.service`;
+neither queries `library` tables directly, and `search` does not depend on
+`ingestion`.
 
 Cross-module calls use the owning module's service directly in-process. Services
 expose the operations and data contracts other modules need, not persistence
-models or repositories. The application injects the ingestion service into
-search; a separate `Protocol` is not required.
+models or repositories. The application injects `LibraryService` into both
+`BookIngestionService` and `SearchService`; a separate `Protocol` is not
+required.
 
 The PostgreSQL database and connection resources are shared infrastructure,
 but sharing a database does not grant modules access to each other's tables.
@@ -110,7 +118,8 @@ direct SQL access.
 Allowed cross-module dependencies:
 
 ```text
-search ──→ ingestion.service
+ingestion ──→ library.service
+search    ──→ library.service
 ```
 
 - A module may import another module only through its `service.py` or

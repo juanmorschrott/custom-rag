@@ -90,11 +90,13 @@ The language model does not query PostgreSQL itself. The Python backend performs
 
 ## 3. Backend Organization
 
-The FastAPI application is organized as a modular monolith with `ingestion`
-and `search` feature packages. `ingestion` owns catalog and vector persistence;
-`search` calls its service directly to retrieve passages. This organization
-does not change the HTTP routes consumed by the frontend, including
-`POST /api/search` and the asynchronous ingestion job endpoints.
+The FastAPI application is organized as a modular monolith with `library`,
+`ingestion`, and `search` feature packages plus `shared` technical
+infrastructure. `library` owns catalog and vector persistence; both `ingestion`
+and `search` call `library.service` directly to write or retrieve indexed data.
+This organization does not change the HTTP routes consumed by the frontend,
+including `GET /api/books`, `POST /api/search`, and the asynchronous ingestion
+job endpoints.
 
 The [backend architecture](backend-architecture.md) describes module boundaries,
 data ownership, and architectural checks.

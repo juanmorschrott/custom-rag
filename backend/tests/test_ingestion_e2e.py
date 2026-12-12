@@ -19,8 +19,9 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, create_engine, select
 
-from custom_rag.ingestion.models import Book, BookChunk, IngestionJob, JobStatus
+from custom_rag.ingestion.models import IngestionJob, JobStatus
 from custom_rag.ingestion.service import IngestionJobService
+from custom_rag.library.models import Book, BookChunk
 
 DIMENSIONS = 768
 BACKEND_DIR = Path(__file__).resolve().parents[1]

@@ -10,35 +10,48 @@ import pytest
 @pytest.mark.parametrize(
     ("source", "import_statement", "expected_contract"),
     [
-        ("search/service.py", "import custom_rag.ingestion.models", "Ingestion internals"),
+        ("search/service.py", "import custom_rag.library.models", "Library internals"),
         (
             "search/service.py",
-            "import custom_rag.ingestion.repository.book_repository",
-            "Ingestion internals",
+            "import custom_rag.library.repository.book_repository",
+            "Library internals",
         ),
+        ("search/service.py", "import custom_rag.library.schema", "Library internals"),
+        ("search/service.py", "import custom_rag.ingestion.service", "Ingestion internals"),
         ("search/service.py", "import custom_rag.ingestion.service.pdf", "Ingestion internals"),
-        (
-            "search/service.py",
-            "from custom_rag.ingestion.service.index_service import IndexService",
-            "Ingestion internals",
-        ),
-        ("search/service.py", "import custom_rag.ingestion.schema", "Ingestion internals"),
         ("search/service.py", "import custom_rag.ingestion", "Ingestion internals"),
+        ("ingestion/service/pdf.py", "import custom_rag.library.models", "Library internals"),
+        (
+            "ingestion/service/pdf.py",
+            "import custom_rag.library.repository.book_repository",
+            "Library internals",
+        ),
+        (
+            "library/router.py",
+            "import custom_rag.library.repository.book_repository",
+            "Routers do not import repositories",
+        ),
         (
             "ingestion/router.py",
             "import custom_rag.ingestion.repository.ingestion_job_repository",
             "Routers do not import repositories",
         ),
-        (
-            "ingestion/catalog_router.py",
-            "import custom_rag.ingestion.repository.book_repository",
-            "Routers do not import repositories",
-        ),
+        ("shared/http.py", "import custom_rag.library.service", "Shared infrastructure"),
         ("shared/http.py", "import custom_rag.ingestion.service", "Shared infrastructure"),
+        (
+            "library/service.py",
+            "import custom_rag.ingestion.service",
+            "Application modules",
+        ),
+        (
+            "library/service.py",
+            "import custom_rag.search.service",
+            "Application modules",
+        ),
         (
             "ingestion/service/ingestion_job_service.py",
             "import custom_rag.search.service",
-            "Application modules",
+            "Search internals",
         ),
     ],
 )

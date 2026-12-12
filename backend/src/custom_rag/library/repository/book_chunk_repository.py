@@ -3,9 +3,9 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlmodel import Session, col
 
-from custom_rag.ingestion.dto import Passage
-from custom_rag.ingestion.models import BookChunk
-from custom_rag.ingestion.queries import find_passages as find_passages_query
+from custom_rag.library.dto import Passage
+from custom_rag.library.models import BookChunk
+from custom_rag.library.queries import find_passages as find_passages_query
 
 
 class BookChunkRepository:

@@ -1,21 +1,34 @@
 from collections.abc import Sequence
+from typing import Annotated
 from uuid import UUID
 
+from fastapi import Depends, Request
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
-from custom_rag.ingestion.dto import ChapterBoundary, IndexChunk, Passage
-from custom_rag.ingestion.models import Book, BookChunk, BookStatus, Chapter
-from custom_rag.ingestion.repository.book_chunk_repository import BookChunkRepository
-from custom_rag.ingestion.repository.book_repository import BookRepository
-from custom_rag.ingestion.repository.chapter_repository import ChapterRepository
+from custom_rag.library.dto import ChapterBoundary, IndexChunk, Passage
+from custom_rag.library.models import Book, BookChunk, BookStatus, Chapter
+from custom_rag.library.repository.book_chunk_repository import BookChunkRepository
+from custom_rag.library.repository.book_repository import BookRepository
+from custom_rag.library.repository.chapter_repository import ChapterRepository
+
+__all__ = [
+    "BookStatus",
+    "ChapterBoundary",
+    "IndexChunk",
+    "LibraryService",
+    "LibraryServiceDep",
+    "Passage",
+    "get_library_service",
+    "list_books",
+]
 
 
 def list_books(session: Session) -> list[Book]:
     return BookRepository(session).list_all()
 
 
-class IndexService:
+class LibraryService:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
@@ -51,6 +64,13 @@ class IndexService:
     ) -> list[Passage]:
         with Session(self.engine) as session:
             return BookChunkRepository(session).list_passages(embedding, minimum_similarity, limit)
+
+
+def get_library_service(request: Request) -> LibraryService:
+    return request.app.state.library_service
+
+
+LibraryServiceDep = Annotated[LibraryService, Depends(get_library_service)]
 
 
 def _find_chapter_for_page(chapter_rows: Sequence[Chapter], page_number: int) -> Chapter:

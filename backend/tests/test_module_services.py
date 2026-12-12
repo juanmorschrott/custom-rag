@@ -8,28 +8,28 @@ from celery.exceptions import Reject
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from custom_rag.ingestion.dto import BookScanResult, ChapterBoundary, Passage, ScanOutcome
-from custom_rag.ingestion.models import BookStatus, IngestionJob, JobStatus
+from custom_rag.ingestion.dto import BookScanResult, ScanOutcome
+from custom_rag.ingestion.models import IngestionJob, JobStatus
 from custom_rag.ingestion.service import (
     BookIngestionService,
-    IndexService,
     IngestionJobService,
     pdf,
 )
 from custom_rag.ingestion.service.book_ingestion_service import ALREADY_REGISTERED_MESSAGE
 from custom_rag.ingestion.service.ingestion_job_service import record_job_result
 from custom_rag.ingestion.tasks import run_ingestion
+from custom_rag.library.service import BookStatus, ChapterBoundary, LibraryService, Passage
 from custom_rag.search.service import NO_RESULTS_ANSWER, SearchService
 from custom_rag.settings import Settings
 from custom_rag.shared.ollama import OllamaClient
 
 
-def test_search_uses_ingestion_passages_and_preserves_citations() -> None:
+def test_search_uses_library_passages_and_preserves_citations() -> None:
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.1, 0.2]]
     ollama.answer.return_value = "Answer [1]"
-    ingestion = Mock(spec=BookIngestionService)
-    ingestion.find_passages.return_value = [
+    library = Mock(spec=LibraryService)
+    library.find_passages.return_value = [
         Passage(
             book_title="Book",
             chapter="Chapter",
@@ -40,9 +40,9 @@ def test_search_uses_ingestion_passages_and_preserves_citations() -> None:
         )
     ]
 
-    response = SearchService(ollama, ingestion).search("Question")
+    response = SearchService(ollama, library).search("Question")
 
-    ingestion.find_passages.assert_called_once_with([0.1, 0.2], 0.25, 5)
+    library.find_passages.assert_called_once_with([0.1, 0.2], 0.25, 5)
     assert response.results[0].model_dump(by_alias=True) == {
         "bookTitle": "Book",
         "chapter": "Chapter",
@@ -54,13 +54,13 @@ def test_search_uses_ingestion_passages_and_preserves_citations() -> None:
     assert "[1] Book, Chapter, pp. 2-3\nText" in ollama.answer.call_args.args[1]
 
 
-def test_search_skips_generation_when_ingestion_has_no_passages() -> None:
+def test_search_skips_generation_when_library_has_no_passages() -> None:
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.1]]
-    ingestion = Mock(spec=BookIngestionService)
-    ingestion.find_passages.return_value = []
+    library = Mock(spec=LibraryService)
+    library.find_passages.return_value = []
 
-    response = SearchService(ollama, ingestion).search("Question")
+    response = SearchService(ollama, library).search("Question")
 
     assert response.answer == NO_RESULTS_ANSWER
     assert response.results == []
@@ -81,7 +81,7 @@ def test_default_library_discovers_pdfs_in_data_and_existing_books_directory(
     monkeypatch.delenv("BOOKS_DIRECTORY", raising=False)
 
     service = BookIngestionService(
-        Settings(_env_file=None), Mock(spec=OllamaClient), Mock(spec=IndexService)
+        Settings(_env_file=None), Mock(spec=OllamaClient), Mock(spec=LibraryService)
     )
 
     assert service.discover_pdf_files() == [old_books / "existing.pdf", data / "new.PDF"]
@@ -102,7 +102,7 @@ def test_ingestion_sends_index_data_to_repository(tmp_path: Path, monkeypatch) -
     )
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.5]]
-    books = Mock(spec=IndexService)
+    books = Mock(spec=LibraryService)
     book_id = uuid4()
     books.start_indexing.return_value = (book_id, False)
     service = BookIngestionService(Settings(books_directory=tmp_path), ollama, books)
@@ -142,7 +142,7 @@ def test_ingestion_chunks_across_pages_within_chapter_and_preserves_code(
     )
     ollama = Mock(spec=OllamaClient)
     ollama.embed.return_value = [[0.5], [0.6]]
-    books = Mock(spec=IndexService)
+    books = Mock(spec=LibraryService)
     book_id = uuid4()
     books.start_indexing.return_value = (book_id, False)
     service = BookIngestionService(Settings(books_directory=tmp_path), ollama, books)
@@ -158,7 +158,7 @@ def test_ingestion_chunks_across_pages_within_chapter_and_preserves_code(
 
 def test_ingestion_skips_already_indexed_book(tmp_path: Path) -> None:
     (tmp_path / "book.pdf").write_bytes(b"test pdf")
-    books = Mock(spec=IndexService)
+    books = Mock(spec=LibraryService)
     books.start_indexing.return_value = (uuid4(), True)
     ollama = Mock(spec=OllamaClient)
 
@@ -179,7 +179,7 @@ def test_ingestion_marks_book_failed_on_embedding_error(tmp_path: Path, monkeypa
         "detect_chapters",
         lambda path: [ChapterBoundary(chapter_number=1, title="Chapter", page_start=1, page_end=1)],
     )
-    books = Mock(spec=IndexService)
+    books = Mock(spec=LibraryService)
     book_id = uuid4()
     books.start_indexing.return_value = (book_id, False)
     ollama = Mock(spec=OllamaClient)

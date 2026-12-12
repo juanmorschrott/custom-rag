@@ -4,8 +4,8 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlmodel import Session, col
 
-from custom_rag.ingestion.dto import ChapterBoundary
-from custom_rag.ingestion.models import Chapter
+from custom_rag.library.dto import ChapterBoundary
+from custom_rag.library.models import Chapter
 
 
 class ChapterRepository:

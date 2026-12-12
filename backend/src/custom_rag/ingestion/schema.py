@@ -1,7 +1,8 @@
 from datetime import datetime
 from uuid import UUID
 
-from custom_rag.ingestion.models import BookStatus, JobStatus
+from custom_rag.ingestion.models import JobStatus
+from custom_rag.library.service import BookStatus
 from custom_rag.shared.http import ApiModel
 
 
@@ -22,14 +23,6 @@ class IngestionJobResponse(ApiModel):
 
 class UploadResponse(ApiModel):
     saved: bool
-
-
-class BookSummaryResponse(ApiModel):
-    id: UUID
-    title: str
-    source_filename: str
-    status: BookStatus
-    created_at: datetime
 
 
 class BookScanResultResponse(ApiModel):

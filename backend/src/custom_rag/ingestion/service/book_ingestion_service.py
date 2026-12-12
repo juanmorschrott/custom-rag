@@ -7,17 +7,14 @@ from uuid import UUID
 
 from custom_rag.ingestion.dto import (
     BookScanResult,
-    IndexChunk,
     PageText,
-    Passage,
     ScanOutcome,
     ScanReport,
     TextChunk,
 )
-from custom_rag.ingestion.models import BookStatus
 from custom_rag.ingestion.service import pdf
 from custom_rag.ingestion.service.chunking import chunk_pages
-from custom_rag.ingestion.service.index_service import IndexService
+from custom_rag.library.service import BookStatus, IndexChunk, LibraryService
 from custom_rag.settings import Settings
 from custom_rag.shared.ollama import OllamaClient
 
@@ -29,16 +26,11 @@ EMBEDDING_BATCH_SIZE = 50
 
 
 class BookIngestionService:
-    def __init__(self, settings: Settings, ollama: OllamaClient, books: IndexService) -> None:
+    def __init__(self, settings: Settings, ollama: OllamaClient, library: LibraryService) -> None:
         self.settings = settings
         self.ollama = ollama
-        self._books = books
+        self._library = library
         self.books_directory = settings.books_directory.expanduser().resolve()
-
-    def find_passages(
-        self, embedding: list[float], minimum_similarity: float, limit: int
-    ) -> list[Passage]:
-        return self._books.find_passages(embedding, minimum_similarity, limit)
 
     def discover_pdf_files(self) -> list[Path]:
         self.books_directory.mkdir(parents=True, exist_ok=True)
@@ -95,7 +87,7 @@ class BookIngestionService:
 
         try:
             checksum = _checksum(pdf_path)
-            book_id, already_indexed = self._books.start_indexing(
+            book_id, already_indexed = self._library.start_indexing(
                 pdf_path.stem.strip(), filename, checksum
             )
             if already_indexed:
@@ -129,7 +121,7 @@ class BookIngestionService:
                 raise RuntimeError("Embedding count did not match chunk count")
 
             index_chunks = _build_index_chunks(chunks, sanitized_texts, embeddings)
-            self._books.replace_index(book_id, chapters, index_chunks)
+            self._library.replace_index(book_id, chapters, index_chunks)
             return BookScanResult(
                 filename=filename,
                 status=BookStatus.INDEXED,
@@ -141,7 +133,7 @@ class BookIngestionService:
         except Exception as error:
             logger.exception("Failed to ingest PDF '%s'", filename)
             if book_id is not None:
-                self._books.mark_failed(book_id)
+                self._library.mark_failed(book_id)
             message = str(error) or "PDF processing failed"
             return BookScanResult(
                 filename=filename,
@@ -153,7 +145,7 @@ class BookIngestionService:
             )
 
     def _mark_no_text(self, book_id: UUID, filename: str, page_count: int) -> BookScanResult:
-        self._books.mark_failed(book_id)
+        self._library.mark_failed(book_id)
         logger.warning("No extractable text found in PDF '%s'; OCR may be required", filename)
         return BookScanResult(
             filename=filename,

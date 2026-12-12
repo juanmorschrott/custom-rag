@@ -2,7 +2,8 @@ import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 
-from custom_rag.ingestion.dto import ChapterBoundary, PageText, TextChunk
+from custom_rag.ingestion.dto import PageText, TextChunk
+from custom_rag.library.service import ChapterBoundary
 
 _SENTENCE_END = re.compile(r"[.!?](?:[\"'”’\)\]]*)(?=\s)")
 _INTERNAL_SPACES = re.compile(r"(?<=\S)[ \t]{2,}")

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pymupdf
 
-from custom_rag.ingestion.dto import ChapterBoundary
+from custom_rag.library.service import ChapterBoundary
 
 
 def sanitize_text(text: str) -> str:

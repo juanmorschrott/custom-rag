@@ -6,9 +6,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from custom_rag.ingestion.dto import ChapterBoundary, IndexChunk
-from custom_rag.ingestion.models import Book, BookChunk, BookStatus, Chapter
-from custom_rag.ingestion.service import IndexService
+from custom_rag.library.models import Book, BookChunk, BookStatus, Chapter
+from custom_rag.library.service import ChapterBoundary, IndexChunk, LibraryService
 
 
 @pytest.mark.skipif(
@@ -55,7 +54,7 @@ def test_index_replacement_and_retrieval_are_atomic() -> None:
                 "book_chunks",
             }
 
-        repository = IndexService(test_engine)
+        repository = LibraryService(test_engine)
         book_id, already_indexed = repository.start_indexing("Book", "book.pdf", "a" * 64)
         assert not already_indexed
         chapters = [
